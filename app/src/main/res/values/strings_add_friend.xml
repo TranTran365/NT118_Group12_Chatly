@@ -40,4 +40,6 @@
 
     <string name="add_friend_empty_title">no one here just yet</string>
     <string name="add_friend_empty_body">check the email for a little typo, or try their phone number.</string>
+
+    <string name="add_friend_loading">looking for your person…</string>
 </resources>

@@ -221,6 +221,69 @@
                 android:textAppearance="@style/TextAppearance.Chatly.Register.Muted"
                 android:textSize="12sp" />
 
+            <!-- Trạng thái "đang tìm" (skeleton) -->
+            <LinearLayout
+                android:id="@+id/layoutAddFriendLoading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/add_friend_loading"
+                    android:textAppearance="@style/TextAppearance.Chatly.Register.Muted"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/layoutAddFriendSkeleton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <View
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_add_friend_avatar" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="14dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <View
+                                android:layout_width="120dp"
+                                android:layout_height="14dp"
+                                android:background="@drawable/bg_add_friend_skeleton" />
+
+                            <View
+                                android:layout_width="170dp"
+                                android:layout_height="10dp"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_add_friend_skeleton" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="36dp"
+                        android:background="@drawable/bg_add_friend_disabled" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- Khối kết quả (trạng thái "tìm thấy") -->
             <LinearLayout
                 android:id="@+id/layoutAddFriendResult"

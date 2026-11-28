@@ -92,83 +92,92 @@
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:textColor="@color/surface_deep"
-                android:textColorHint="#94A3B8"
+                android:textColorHint="@color/contacts_search_hint"
                 android:textSize="15sp" />
         </LinearLayout>
 
         <!-- Tab lọc: all / online / requests -->
-        <LinearLayout
-            android:id="@+id/layoutContactsFilters"
+        <HorizontalScrollView
+            android:id="@+id/scrollContactsFilters"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="24dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="24dp"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:id="@+id/tvContactsFilterAll"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_filter_active"
-                android:fontFamily="@font/nunito_bold"
-                android:paddingStart="14dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="6dp"
-                android:text="@string/contacts_filter_all"
-                android:textColor="@color/surface_deep"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/tvContactsFilterOnline"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/nunito_bold"
-                android:paddingStart="14dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="6dp"
-                android:text="@string/contacts_filter_online"
-                android:textColor="@color/surface_deep"
-                android:textSize="13sp" />
+            android:fillViewport="true"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
             <LinearLayout
-                android:id="@+id/layoutContactsFilterRequests"
+                android:id="@+id/layoutContactsFilters"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="14dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="6dp">
+                android:paddingStart="24dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="24dp"
+                android:paddingBottom="10dp">
 
                 <TextView
-                    android:id="@+id/tvContactsFilterRequests"
+                    android:id="@+id/tvContactsFilterAll"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_filter_active"
                     android:fontFamily="@font/nunito_bold"
-                    android:text="@string/contacts_filter_requests"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp"
+                    android:text="@string/contacts_filter_all"
                     android:textColor="@color/surface_deep"
                     android:textSize="13sp" />
 
                 <TextView
-                    android:id="@+id/tvContactsRequestsBadge"
+                    android:id="@+id/tvContactsFilterOnline"
                     android:layout_width="wrap_content"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_chats_badge"
-                    android:fontFamily="@font/nunito_extrabold"
-                    android:gravity="center"
-                    android:minWidth="20dp"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/nunito_bold"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp"
+                    android:text="@string/contacts_filter_online"
                     android:textColor="@color/surface_deep"
-                    android:textSize="11sp"
-                    tools:text="3" />
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:id="@+id/layoutContactsFilterRequests"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/tvContactsFilterRequests"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/nunito_bold"
+                        android:text="@string/contacts_filter_requests"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvContactsRequestsBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chats_badge"
+                        android:fontFamily="@font/nunito_extrabold"
+                        android:gravity="center"
+                        android:minWidth="20dp"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="11sp"
+                        tools:text="3" />
+                </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
+        </HorizontalScrollView>
 
         <!-- Vùng cuộn: thẻ requests + (Bước 3) online now + danh sách -->
         <FrameLayout
@@ -307,25 +316,26 @@
                 </LinearLayout>
             </androidx.core.widget.NestedScrollView>
 
-            <!-- Bước 4: cột chữ cái A-Z sẽ thêm ở đây -->
             <!-- Cột chữ cái A-Z -->
             <TextView
                 android:id="@+id/tvAlphabetIndex"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="2dp"
                 android:contentDescription="@string/contacts_cd_alphabet_index"
-                android:fontFamily="@font/nunito_bold"
+                android:fontFamily="@font/nunito_extrabold"
                 android:gravity="center_horizontal"
                 android:includeFontPadding="false"
-                android:lineSpacingMultiplier="0.8"
-                android:minWidth="20dp"
+                android:lineSpacingMultiplier="0.9"
+                android:minWidth="22dp"
+                android:paddingStart="4dp"
                 android:paddingTop="4dp"
+                android:paddingEnd="4dp"
                 android:paddingBottom="4dp"
                 android:text="@string/contacts_alphabet_index"
                 android:textColor="@color/contacts_alphabet_idle"
-                android:textSize="7sp" />
+                android:textSize="11sp" />
         </FrameLayout>
 
         <!-- Nút add a friend -->
@@ -422,7 +432,7 @@
                     android:gravity="center"
                     android:lineSpacingExtra="4dp"
                     android:text="@string/contacts_empty_subtitle"
-                    android:textColor="#475569"
+                    android:textColor="@color/contacts_empty_subtitle"
                     android:textSize="14sp" />
 
                 <View

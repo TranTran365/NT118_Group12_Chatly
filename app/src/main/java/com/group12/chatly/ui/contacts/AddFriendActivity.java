@@ -1,9 +1,11 @@
 package com.group12.chatly.ui.contacts;
 
+import android.animation.ObjectAnimator;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -20,16 +22,17 @@ import java.util.Locale;
 public class AddFriendActivity extends AppCompatActivity {
 
     /** Các trạng thái của khối kết quả (khớp các frame Figma). */
-    private enum ResultState { FOUND, ALREADY_FRIEND, SELF, NOT_FOUND }
+    private enum ResultState { LOADING, FOUND, ALREADY_FRIEND, SELF, NOT_FOUND }
 
     // TODO: bỏ khi làm logic tìm người. Đổi giá trị để xem từng frame trên máy.
-    private static final ResultState PREVIEW_STATE = ResultState.FOUND;
+    private static final ResultState PREVIEW_STATE = ResultState.LOADING;
 
     private TextView tvTabEmail, tvTabPhone, tvFieldLabel, tvHelper;
     private TextInputLayout tilAddFriend;
     private TextInputEditText etAddFriend;
 
-    private View layoutResult, layoutEmpty;
+    private View layoutResult, layoutEmpty, layoutLoading, layoutSkeleton;
+    private ObjectAnimator skeletonPulse;
     private TextView tvAvatar, tvName, tvResultEmail, tvFound, tvSendLabel;
     private View btnSend, tvSelfTitle, tvSelfNote, tvSelfButton;
 
@@ -49,6 +52,9 @@ public class AddFriendActivity extends AppCompatActivity {
 
         layoutResult = findViewById(R.id.layoutAddFriendResult);
         layoutEmpty = findViewById(R.id.layoutAddFriendEmpty);
+        layoutLoading = findViewById(R.id.layoutAddFriendLoading);
+        layoutSkeleton = findViewById(R.id.layoutAddFriendSkeleton);
+
         tvAvatar = findViewById(R.id.tvAddFriendAvatar);
         tvName = findViewById(R.id.tvAddFriendName);
         tvResultEmail = findViewById(R.id.tvAddFriendResultEmail);
@@ -63,8 +69,6 @@ public class AddFriendActivity extends AppCompatActivity {
         setupClicks();
         showPreview();
     }
-
-
 
     private void setupInsets() {
         View root = findViewById(R.id.rootAddFriend);
@@ -112,6 +116,10 @@ public class AddFriendActivity extends AppCompatActivity {
     /** Dữ liệu mẫu để so giao diện với Figma. Thay bằng kết quả tìm thật ở bước logic. */
     private void showPreview() {
         switch (PREVIEW_STATE) {
+            case LOADING:
+                etAddFriend.setText(R.string.add_friend_sample_email);
+                showLoading();
+                break;
             case ALREADY_FRIEND:
                 bindResult("Minh Anh", "minh.anh@email.com", ResultState.ALREADY_FRIEND);
                 break;
@@ -143,9 +151,38 @@ public class AddFriendActivity extends AppCompatActivity {
         etAddFriend.setText("");
     }
 
+    private void showLoading() {
+        resultState = ResultState.LOADING;
+        layoutResult.setVisibility(View.GONE);
+        layoutEmpty.setVisibility(View.GONE);
+        layoutLoading.setVisibility(View.VISIBLE);
+
+        if (skeletonPulse == null) {
+            skeletonPulse = ObjectAnimator.ofFloat(layoutSkeleton, View.ALPHA, 1f, 0.45f);
+            skeletonPulse.setDuration(800);
+            skeletonPulse.setRepeatMode(ObjectAnimator.REVERSE);
+            skeletonPulse.setRepeatCount(ObjectAnimator.INFINITE);
+            skeletonPulse.setInterpolator(new LinearInterpolator());
+        }
+        if (!skeletonPulse.isStarted()) skeletonPulse.start();
+    }
+
+    private void hideLoading() {
+        if (skeletonPulse != null) skeletonPulse.cancel();
+        layoutSkeleton.setAlpha(1f);
+        layoutLoading.setVisibility(View.GONE);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (skeletonPulse != null) skeletonPulse.cancel();
+        super.onDestroy();
+    }
+
     /** Hiện kết quả tìm được (FOUND / ALREADY_FRIEND / SELF). */
     private void bindResult(String name, String email, ResultState state) {
         resultState = state;
+        hideLoading();
         layoutResult.setVisibility(View.VISIBLE);
         layoutEmpty.setVisibility(View.GONE);
 
@@ -154,7 +191,6 @@ public class AddFriendActivity extends AppCompatActivity {
         tvAvatar.setText(initialsOf(name));
         tvName.setText(name);
         tvResultEmail.setText(email);
-
 
         tvFound.setVisibility(self ? View.GONE : View.VISIBLE);
         btnSend.setVisibility(self ? View.GONE : View.VISIBLE);
@@ -173,6 +209,7 @@ public class AddFriendActivity extends AppCompatActivity {
     /** Không tìm thấy ai: ẩn khối kết quả, hiện khối "no one here just yet". */
     private void showNotFound() {
         resultState = ResultState.NOT_FOUND;
+        hideLoading();
         layoutResult.setVisibility(View.GONE);
         layoutEmpty.setVisibility(View.VISIBLE);
     }

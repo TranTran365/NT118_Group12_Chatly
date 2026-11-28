@@ -84,7 +84,10 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         etContactsSearch = view.findViewById(R.id.etContactsSearch);
 
         layoutContactsEmpty = view.findViewById(R.id.layoutContactsEmpty);
-        layoutContactsFilters = view.findViewById(R.id.layoutContactsFilters);
+        layoutContactsFilters = view.findViewById(R.id.scrollContactsFilters);
+        if (layoutContactsFilters == null) {
+            layoutContactsFilters = view.findViewById(R.id.layoutContactsFilters);
+        }
         frameContactsList = view.findViewById(R.id.frameContactsList);
         btnAddFriend = view.findViewById(R.id.btnAddFriend);
         tvContactsTagline = view.findViewById(R.id.tvContactsTagline);
