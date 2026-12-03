@@ -23,8 +23,11 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="@drawable/bg_add_friend_avatar"
+                android:fontFamily="@font/nunito_extrabold"
                 android:gravity="center"
                 android:textAppearance="@style/TextAppearance.Chatly.Chats.Initials"
+                android:textColor="@color/brand_primary"
+                android:textSize="17sp"
                 tools:text="MP" />
 
             <LinearLayout
@@ -39,8 +42,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:fontFamily="@font/nunito_extrabold"
                     android:maxLines="1"
-                    android:textAppearance="@style/TextAppearance.Chatly.Chats.Name"
+                    android:textColor="@color/surface_deep"
+                    android:textSize="17sp"
                     tools:text="Mai Phạm" />
 
                 <TextView

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_profile_tagline">YOUR PEOPLE</string>
+    <string name="friend_profile_title">a familiar face</string>
+    <string name="friend_profile_online">online · ready to yap</string>
+    <string name="friend_profile_offline">offline</string>
+    <string name="friend_profile_message">message</string>
+    <string name="friend_profile_voice">voice</string>
+    <string name="friend_profile_video">video</string>
+    <string name="friend_profile_about">about</string>
+    <string name="friend_profile_since">a friend since %1$s</string>
+    <string name="friend_profile_block">block friend</string>
+    <string name="friend_profile_remove">remove friend</string>
+
+    <string name="block_dialog_title">block %1$s?</string>
+    <string name="block_dialog_message">%1$s won\'t be able to message or call you. you can unblock them later.</string>
+    <string name="block_dialog_cancel">cancel</string>
+    <string name="block_dialog_confirm">block</string>
+
+    <string name="remove_dialog_title">remove %1$s?</string>
+    <string name="remove_dialog_message">%1$s will leave your friend list. this doesn’t block messages or calls.</string>
+    <string name="remove_dialog_confirm">remove</string>
+</resources>

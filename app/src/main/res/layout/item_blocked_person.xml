@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:id="@+id/tvBlockedInitials"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_add_friend_avatar"
+            android:fontFamily="@font/nunito_extrabold"
+            android:gravity="center"
+            android:textAppearance="@style/TextAppearance.Chatly.Chats.Initials"
+            android:textColor="@color/brand_primary"
+            android:textSize="17sp"
+            tools:text="QL" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvBlockedName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/nunito_extrabold"
+                android:maxLines="1"
+                android:textColor="@color/surface_deep"
+                android:textSize="17sp"
+                tools:text="Quân Lê" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/blocked_people_status"
+                android:textAppearance="@style/TextAppearance.Chatly.Register.Muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnUnblock"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_btn_outlined"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="@font/nunito_extrabold"
+            android:gravity="center"
+            android:minWidth="80dp"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:text="@string/blocked_people_unblock"
+            android:textColor="@color/surface_deep"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/contacts_divider" />
+</LinearLayout>

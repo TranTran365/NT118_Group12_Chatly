@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="blocked_people_tagline">YOUR SPACE. YOUR RULES.</string>
+    <string name="blocked_people_title">blocked people</string>
+    <string name="blocked_people_subtitle">people you’ve blocked can’t message or call you.</string>
+    <string name="blocked_people_status">blocked</string>
+    <string name="blocked_people_unblock">unblock</string>
+    <plurals name="blocked_people_footer">
+        <item quantity="one">%d blocked person</item>
+        <item quantity="other">%d blocked people</item>
+    </plurals>
+
+    <string name="unblock_dialog_title">unblock %1$s?</string>
+    <string name="unblock_dialog_message">%1$s will be able to message and call you again. unblocking won’t add them as a friend.</string>
+</resources>
