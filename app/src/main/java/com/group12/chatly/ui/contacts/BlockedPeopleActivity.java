@@ -16,10 +16,17 @@ import com.group12.chatly.R;
 import java.util.ArrayList;
 import java.util.List;
 
-public class BlockedPeopleActivity extends AppCompatActivity {
+public class BlockedPeopleActivity extends AppCompatActivity
+        implements UnblockFriendDialogFragment.Listener {
 
-    private TextView tvFooter;
+    // TODO: bỏ khi làm logic. true = xem frame blocked_list_empty, false = có 1 người (Quân Lê).
+    private static final boolean PREVIEW_EMPTY = true;
+
+    private TextView tvSubtitle, tvFooter;
+    private RecyclerView rvBlocked;
+    private View layoutEmpty;
     private BlockedPeopleAdapter adapter;
+    private FriendRequestsAdapter.Item pendingUnblock;
     private final List<FriendRequestsAdapter.Item> items = new ArrayList<>();
 
     @Override
@@ -27,15 +34,19 @@ public class BlockedPeopleActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_blocked_people);
 
+        tvSubtitle = findViewById(R.id.tvBlockedSubtitle);
         tvFooter = findViewById(R.id.tvBlockedFooter);
+        layoutEmpty = findViewById(R.id.layoutBlockedEmpty);
         findViewById(R.id.btnBlockedBack).setOnClickListener(v -> finish());
 
-        RecyclerView rv = findViewById(R.id.rvBlocked);
-        rv.setLayoutManager(new LinearLayoutManager(this));
+        rvBlocked = findViewById(R.id.rvBlocked);
+        rvBlocked.setLayoutManager(new LinearLayoutManager(this));
         adapter = new BlockedPeopleAdapter(items, (item, position) -> {
-            // TODO (bước logic): gọi unblock rồi cập nhật danh sách
+            pendingUnblock = item;
+            UnblockFriendDialogFragment.newInstance(item.name)
+                    .show(getSupportFragmentManager(), UnblockFriendDialogFragment.TAG);
         });
-        rv.setAdapter(adapter);
+        rvBlocked.setAdapter(adapter);
 
         setupInsets();
         showPreview();
@@ -44,14 +55,36 @@ public class BlockedPeopleActivity extends AppCompatActivity {
     /** Dữ liệu mẫu để so với Figma. Thay bằng dữ liệu thật ở bước logic. */
     private void showPreview() {
         items.clear();
-        items.add(new FriendRequestsAdapter.Item("Quân Lê"));
+        if (!PREVIEW_EMPTY) items.add(new FriendRequestsAdapter.Item("Quân Lê"));
         adapter.notifyDataSetChanged();
-        bindFooter();
+        bindState();
     }
 
-    private void bindFooter() {
+    /** Cập nhật câu phụ, danh sách, footer và khối rỗng theo số người bị chặn. */
+    private void bindState() {
+        boolean empty = items.isEmpty();
+
+        tvSubtitle.setText(empty
+                ? R.string.blocked_people_subtitle_empty
+                : R.string.blocked_people_subtitle);
+        rvBlocked.setVisibility(empty ? View.GONE : View.VISIBLE);
+        layoutEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+
+        tvFooter.setVisibility(empty ? View.GONE : View.VISIBLE);
         tvFooter.setText(getResources().getQuantityString(
                 R.plurals.blocked_people_footer, items.size(), items.size()));
+    }
+
+    @Override
+    public void onUnblockConfirmed() {
+        // TODO (bước logic): gọi unblock thật cho pendingUnblock.
+        // Hiện chỉ bỏ khỏi danh sách mẫu để xem được frame rỗng.
+        if (pendingUnblock != null) {
+            items.remove(pendingUnblock);
+            pendingUnblock = null;
+            adapter.notifyDataSetChanged();
+            bindState();
+        }
     }
 
     private void setupInsets() {

@@ -20,21 +20,21 @@ import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
-import com.group12.chatly.ui.chats.ChatAdapter;
-import com.group12.chatly.ui.chats.ChatItem;
+import com.group12.chatly.ui.contacts.ContactsSelectActivity;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** Màn chọn người để bắt đầu một cuộc trò chuyện 1-1. */
+/** Màn chọn người để bắt đầu chat 1-1, hoặc sang chọn nhiều người để tạo nhóm. */
 public class NewChatActivity extends AppCompatActivity {
 
     private String myUid;
-    private final List<ChatItem> allUsers = new ArrayList<>();
+    private final List<NewChatPickerAdapter.Item> allUsers = new ArrayList<>();
     private String query = "";
 
-    private ChatAdapter adapter;
+    private NewChatPickerAdapter adapter;
     private TextView tvEmpty;
 
     @Override
@@ -53,11 +53,15 @@ public class NewChatActivity extends AppCompatActivity {
         ImageButton btnBack = findViewById(R.id.btnBack);
         tvEmpty = findViewById(R.id.tv_new_chat_empty);
 
-        adapter = new ChatAdapter(this::openChat);
+        adapter = new NewChatPickerAdapter(this::openChat);
         rcvUsers.setLayoutManager(new LinearLayoutManager(this));
         rcvUsers.setAdapter(adapter);
 
         btnBack.setOnClickListener(v -> finish());
+
+        // Luồng: start a chat -> chọn nhiều người (contacts_select_mode)
+        findViewById(R.id.btnStartGroup).setOnClickListener(v ->
+                startActivity(new Intent(this, ContactsSelectActivity.class)));
 
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override
@@ -89,13 +93,14 @@ public class NewChatActivity extends AppCompatActivity {
 
                     String name = TextUtils.isEmpty(user.getDisplayName())
                             ? getString(R.string.chats_unknown_user) : user.getDisplayName();
-                    // Dòng phụ: ưu tiên bio, không có thì hiện email
-                    String sub = !TextUtils.isEmpty(user.getBio()) ? user.getBio() : user.getEmail();
+                    long lastSeen = user.getLastSeen() != null
+                            ? user.getLastSeen().toDate().getTime() : 0L;
 
-                    allUsers.add(new ChatItem(
-                            ChatRepository.getDirectChatId(myUid, uid), uid, name,
-                            user.getAvatarUrl(), sub == null ? "" : sub, 0, 0, false));
+                    allUsers.add(new NewChatPickerAdapter.Item(
+                            uid, name, user.getAvatarUrl(), user.isOnline(), lastSeen));
                 }
+                // A-Z (không dấu) để chữ cái nhóm L, M, T... đứng đúng thứ tự
+                Collections.sort(allUsers, (a, b) -> stripAccents(a.name).compareTo(stripAccents(b.name)));
                 applyFilter();
             }
 
@@ -108,13 +113,13 @@ public class NewChatActivity extends AppCompatActivity {
 
     private void applyFilter() {
         String q = stripAccents(query.trim());
-        List<ChatItem> out = new ArrayList<>();
-        for (ChatItem item : allUsers) {
+        List<NewChatPickerAdapter.Item> out = new ArrayList<>();
+        for (NewChatPickerAdapter.Item item : allUsers) {
             if (q.isEmpty() || stripAccents(item.name).contains(q)) {
                 out.add(item);
             }
         }
-        adapter.submitList(out);
+        adapter.submit(out);
 
         if (out.isEmpty()) {
             tvEmpty.setVisibility(View.VISIBLE);
@@ -135,9 +140,9 @@ public class NewChatActivity extends AppCompatActivity {
         return plain.replace('đ', 'd').replace('Đ', 'D').toLowerCase(Locale.getDefault());
     }
 
-    private void openChat(ChatItem item) {
+    private void openChat(NewChatPickerAdapter.Item item) {
         Intent intent = new Intent(this, ChatActivity.class);
-        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);
+        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.uid);
         intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, item.name);
         startActivity(intent);
         finish(); // quay lại sẽ về tab Chats, không phải màn chọn người

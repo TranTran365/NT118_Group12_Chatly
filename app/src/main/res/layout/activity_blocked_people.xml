@@ -75,6 +75,7 @@
     <ScrollView
         android:id="@+id/layoutBlockedContent"
         android:layout_width="match_parent"
+        android:fillViewport="true"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:background="@drawable/bg_chats_sheet"
@@ -90,6 +91,7 @@
             android:paddingBottom="24dp">
 
             <TextView
+                android:id="@+id/tvBlockedSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/blocked_people_subtitle"
@@ -113,6 +115,58 @@
                 android:textAppearance="@style/TextAppearance.Chatly.Register.Muted"
                 android:textSize="12sp"
                 tools:text="1 blocked person" />
+
+            <!-- Trạng thái rỗng -->
+            <LinearLayout
+                android:id="@+id/layoutBlockedEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingBottom="48dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <FrameLayout
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:background="@drawable/bg_add_friend_avatar">
+
+                    <ImageView
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_priv_shield_check"
+                        app:tint="@color/brand_primary" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:gravity="center"
+                    android:text="@string/blocked_people_empty_title"
+                    android:textColor="@color/surface_deep"
+                    android:textSize="24sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginEnd="16dp"
+                    android:fontFamily="@font/nunito_regular"
+                    android:gravity="center"
+                    android:text="@string/blocked_people_empty_body"
+                    android:textColor="@color/surface_deep"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+
         </LinearLayout>
+
     </ScrollView>
 </LinearLayout>

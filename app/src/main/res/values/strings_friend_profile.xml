@@ -20,4 +20,8 @@
     <string name="remove_dialog_title">remove %1$s?</string>
     <string name="remove_dialog_message">%1$s will leave your friend list. this doesn’t block messages or calls.</string>
     <string name="remove_dialog_confirm">remove</string>
+
+    <string name="friend_profile_blocked_status">blocked</string>
+    <string name="friend_profile_blocked_about">messages and calls are unavailable while blocked.</string>
+    <string name="friend_profile_blocked_footer">you’re in control of your people.</string>
 </resources>

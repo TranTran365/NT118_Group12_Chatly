@@ -138,6 +138,17 @@
             android:exported="false"
             android:theme="@style/Theme.Chatly.Register" />
 
+        <activity
+            android:name=".ui.contacts.ContactsSelectActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register" />
+
+        <activity
+            android:name=".ui.contacts.CreateGroupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- FileProvider for secure photo capture and media sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"

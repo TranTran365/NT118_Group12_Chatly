@@ -12,4 +12,8 @@
 
     <string name="unblock_dialog_title">unblock %1$s?</string>
     <string name="unblock_dialog_message">%1$s will be able to message and call you again. unblocking won’t add them as a friend.</string>
+
+    <string name="blocked_people_subtitle_empty">manage who can message and call you.</string>
+    <string name="blocked_people_empty_title">no blocked people</string>
+    <string name="blocked_people_empty_body">your blocked list is clear. if you need a little space, you’re always in control.</string>
 </resources>
