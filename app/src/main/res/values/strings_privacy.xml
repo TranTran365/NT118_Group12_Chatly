@@ -22,4 +22,6 @@
     <string name="privacy_no_biometric">No fingerprint set up on this device</string>
     <string name="privacy_lock_off">App lock turned off</string>
     <string name="privacy_pin_updated">PIN updated</string>
+
+    <string name="privacy_blocked_people">Blocked people</string>
 </resources>

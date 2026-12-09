@@ -45,7 +45,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-public class ContactsFragment extends Fragment implements ContactActionsDialogFragment.Listener {
+public class ContactsFragment extends Fragment
+        implements ContactActionsDialogFragment.Listener,
+        BlockFriendDialogFragment.Listener,
+        RemoveFriendDialogFragment.Listener {
 
     public static final int FILTER_ALL = 0;
     public static final int FILTER_ONLINE = 1;
@@ -66,6 +69,8 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
     private ContactsAdapter contactsAdapter;
     private ContactsOnlineAdapter onlineAdapter;
+
+    private Contact pendingContact;
 
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Contact> onlineContactsList = new ArrayList<>();
@@ -100,7 +105,10 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
         // Ẩn các banner chưa có nguồn dữ liệu thật (Requests)
         View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
-        if (layoutRequestsBanner != null) layoutRequestsBanner.setVisibility(View.GONE);
+        if (layoutRequestsBanner != null) {
+            layoutRequestsBanner.setVisibility(View.GONE);
+            layoutRequestsBanner.setOnClickListener(v -> openRequests());
+        }
 
         View tvRequestsBadge = view.findViewById(R.id.tvContactsRequestsBadge);
         if (tvRequestsBadge != null) tvRequestsBadge.setVisibility(View.GONE);
@@ -169,6 +177,11 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
                 ContactActionsDialogFragment.newInstance(contact)
                         .show(getChildFragmentManager(), ContactActionsDialogFragment.TAG);
             }
+
+            @Override
+            public void onContactProfileClick(Contact contact) {
+                openProfile(contact);
+            }
         });
 
         if (rcvContacts != null) {
@@ -182,7 +195,7 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
         // Online contacts adapter
         onlineAdapter = new ContactsOnlineAdapter();
-        onlineAdapter.setOnOnlineContactClickListener(this::openChat);
+        onlineAdapter.setOnOnlineContactClickListener(this::openProfile);
 
         if (rcvContactsOnline != null) {
             rcvContactsOnline.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
@@ -201,21 +214,17 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
                 startZegoCall(contact, false);
                 break;
             case PROFILE:
-                ContactProfileBottomSheet.newInstance(contact)
-                        .show(getChildFragmentManager(), ContactProfileBottomSheet.TAG);
+                openProfile(contact);
                 break;
             case BLOCK:
-                confirm("Block " + contact.getDisplayName() + "?",
-                        "They won't be able to message or call you.",
-                        () -> {
-                            // TODO: chờ Backend thêm blockUser()
-                            Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
-                        });
+                pendingContact = contact;
+                BlockFriendDialogFragment.newInstance(contact.getDisplayName())
+                        .show(getChildFragmentManager(), BlockFriendDialogFragment.TAG);
                 break;
             case REMOVE:
-                confirm("Remove " + contact.getDisplayName() + "?",
-                        "You will no longer be friends.",
-                        () -> removeContact(contact));
+                pendingContact = contact;
+                RemoveFriendDialogFragment.newInstance(contact.getDisplayName())
+                        .show(getChildFragmentManager(), RemoveFriendDialogFragment.TAG);
                 break;
         }
     }
@@ -267,6 +276,30 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         startActivity(intent);
     }
 
+    private void openProfile(Contact contact) {
+        if (contact == null || TextUtils.isEmpty(contact.getUserId()) || getContext() == null) return;
+        Intent intent = new Intent(requireContext(), FriendProfileActivity.class);
+        intent.putExtra(FriendProfileActivity.EXTRA_UID, contact.getUserId());
+        intent.putExtra(FriendProfileActivity.EXTRA_NAME, contact.getDisplayName());
+        intent.putExtra(FriendProfileActivity.EXTRA_ONLINE, contact.isOnline());
+        startActivity(intent);
+    }
+
+    private void openRequests() {
+        startActivity(new Intent(requireContext(), FriendRequestsActivity.class));
+    }
+
+    @Override
+    public void onBlockConfirmed() {
+        // TODO: chờ Backend thêm blockUser()
+        Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onRemoveConfirmed() {
+        if (pendingContact != null) removeContact(pendingContact); // hàm có sẵn, gọi removeFriendship thật
+    }
+
     private void setupFilterTabs(View view) {
         filterTabs = new View[]{
                 view.findViewById(R.id.tvContactsFilterAll),
@@ -276,7 +309,9 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         for (int i = 0; i < filterTabs.length; i++) {
             if (filterTabs[i] == null) continue;
             final int tabIndex = i;
-            filterTabs[i].setOnClickListener(v -> selectFilter(tabIndex));
+            filterTabs[i].setOnClickListener(v -> {
+                if (tabIndex == 2) openRequests(); else selectFilter(tabIndex);
+            });
         }
     }
 

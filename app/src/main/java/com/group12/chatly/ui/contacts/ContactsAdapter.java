@@ -28,6 +28,8 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.Contac
         void onContactVideoClick(Contact contact);
 
         void onContactLongClick(Contact contact);
+
+        void onContactProfileClick(Contact contact);
     }
 
     private final List<Contact> contacts = new ArrayList<>();
@@ -154,7 +156,7 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.Contac
                     if (pos == swipedPosition) {
                         collapseSwipe();
                     } else if (listener != null) {
-                        listener.onContactMessageClick(contact);
+                        listener.onContactProfileClick(contact);
                     }
                     return true;
                 }

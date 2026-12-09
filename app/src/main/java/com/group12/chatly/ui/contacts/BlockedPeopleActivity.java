@@ -1,5 +1,6 @@
 package com.group12.chatly.ui.contacts;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
@@ -41,10 +42,21 @@ public class BlockedPeopleActivity extends AppCompatActivity
 
         rvBlocked = findViewById(R.id.rvBlocked);
         rvBlocked.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new BlockedPeopleAdapter(items, (item, position) -> {
-            pendingUnblock = item;
-            UnblockFriendDialogFragment.newInstance(item.name)
-                    .show(getSupportFragmentManager(), UnblockFriendDialogFragment.TAG);
+        adapter = new BlockedPeopleAdapter(items, new BlockedPeopleAdapter.Listener() {
+            @Override
+            public void onUnblock(FriendRequestsAdapter.Item item, int position) {
+                pendingUnblock = item;
+                UnblockFriendDialogFragment.newInstance(item.name)
+                        .show(getSupportFragmentManager(), UnblockFriendDialogFragment.TAG);
+            }
+
+            @Override
+            public void onOpen(FriendRequestsAdapter.Item item) {
+                Intent intent = new Intent(BlockedPeopleActivity.this, FriendProfileActivity.class);
+                intent.putExtra(FriendProfileActivity.EXTRA_NAME, item.name);
+                intent.putExtra(FriendProfileActivity.EXTRA_BLOCKED, true);
+                startActivity(intent);
+            }
         });
         rvBlocked.setAdapter(adapter);
 

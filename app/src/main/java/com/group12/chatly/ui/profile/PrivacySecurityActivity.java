@@ -140,6 +140,9 @@ public class PrivacySecurityActivity extends AppCompatActivity {
         findViewById(R.id.row_locked_chats).setOnClickListener(v -> {
             // TODO: Locked chats (tính năng riêng, chưa làm)
         });
+
+        findViewById(R.id.row_blocked_people).setOnClickListener(v ->
+                startActivity(new Intent(this, com.group12.chatly.ui.contacts.BlockedPeopleActivity.class)));
     }
 
     // UI state

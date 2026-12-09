@@ -55,8 +55,9 @@ public class RemoveFriendDialogFragment extends DialogFragment {
         view.findViewById(R.id.rootBlockDialog).setOnClickListener(v -> dismiss());
         view.findViewById(R.id.btnBlockCancel).setOnClickListener(v -> dismiss());
         view.findViewById(R.id.btnBlockConfirm).setOnClickListener(v -> {
-            if (getActivity() instanceof Listener) {
-                ((Listener) getActivity()).onRemoveConfirmed();
+            Object host = getParentFragment() != null ? getParentFragment() : getActivity();
+            if (host instanceof Listener) {
+                ((Listener) host).onRemoveConfirmed();
             }
             dismiss();
         });

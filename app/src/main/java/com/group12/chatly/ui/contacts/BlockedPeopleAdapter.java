@@ -16,6 +16,7 @@ public class BlockedPeopleAdapter extends RecyclerView.Adapter<BlockedPeopleAdap
 
     public interface Listener {
         void onUnblock(FriendRequestsAdapter.Item item, int position);
+        void onOpen(FriendRequestsAdapter.Item item);
     }
 
     private final List<FriendRequestsAdapter.Item> items;
@@ -42,6 +43,10 @@ public class BlockedPeopleAdapter extends RecyclerView.Adapter<BlockedPeopleAdap
         h.btnUnblock.setOnClickListener(v -> {
             int pos = h.getBindingAdapterPosition();
             if (pos != RecyclerView.NO_POSITION && listener != null) listener.onUnblock(items.get(pos), pos);
+        });
+
+        h.itemView.setOnClickListener(v -> {
+            if (listener != null) listener.onOpen(item);
         });
     }
 

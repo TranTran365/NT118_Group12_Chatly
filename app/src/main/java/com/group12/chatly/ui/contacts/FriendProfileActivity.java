@@ -1,11 +1,14 @@
 package com.group12.chatly.ui.contacts;
 
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -13,23 +16,31 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.group12.chatly.R;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.ContactRepository;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.ui.chat.ChatActivity;
+import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
 public class FriendProfileActivity extends AppCompatActivity
         implements BlockFriendDialogFragment.Listener,
         RemoveFriendDialogFragment.Listener,
         UnblockFriendDialogFragment.Listener {
 
-    // Khóa dữ liệu truyền vào (bước logic sẽ đổi sang truyền uid rồi tự load)
+    public static final String EXTRA_UID = "extra_uid";
     public static final String EXTRA_NAME = "extra_name";
     public static final String EXTRA_BIO = "extra_bio";
     public static final String EXTRA_ONLINE = "extra_online";
     public static final String EXTRA_SINCE = "extra_since";
     public static final String EXTRA_BLOCKED = "extra_blocked";
 
-    // TODO: bỏ khi làm logic. true = xem frame friend_profile_blocked khi chạy trực tiếp.
+    // Chỉ dùng khi chạy thẳng màn này (không có extras): true = xem frame friend_profile_blocked.
     private static final boolean PREVIEW_BLOCKED = false;
 
+    private String friendUid;
     private String friendName;
 
     @Override
@@ -39,29 +50,38 @@ public class FriendProfileActivity extends AppCompatActivity
 
         findViewById(R.id.btnFriendProfileBack).setOnClickListener(v -> finish());
 
-        boolean blocked = getIntent().getBooleanExtra(EXTRA_BLOCKED, PREVIEW_BLOCKED);
+        Intent in = getIntent();
+        boolean preview = !in.hasExtra(EXTRA_NAME);
+        boolean blocked = preview ? PREVIEW_BLOCKED : in.getBooleanExtra(EXTRA_BLOCKED, false);
 
-        // Giá trị mẫu để so với Figma khi chạy trực tiếp (không có extras)
-        String name = orDefault(getIntent().getStringExtra(EXTRA_NAME), blocked ? "Quân Lê" : "Minh Anh");
-        String bio = orDefault(getIntent().getStringExtra(EXTRA_BIO),
-                blocked ? "taking life one day at a time." : "coffee walks & little adventures ☕");
-        String since = orDefault(getIntent().getStringExtra(EXTRA_SINCE), "october 2026");
-        boolean online = getIntent().getBooleanExtra(EXTRA_ONLINE, true);
+        friendUid = in.getStringExtra(EXTRA_UID);
+        String name = preview ? (blocked ? "Quân Lê" : "Minh Anh") : nz(in.getStringExtra(EXTRA_NAME));
+        String bio = preview ? (blocked ? "taking life one day at a time."
+                                : "coffee walks & little adventures ☕") : nz(in.getStringExtra(EXTRA_BIO));
+        String since = preview ? "october 2026" : nz(in.getStringExtra(EXTRA_SINCE));
+        boolean online = preview ? !blocked : in.getBooleanExtra(EXTRA_ONLINE, false);
         friendName = name;
 
         ((TextView) findViewById(R.id.tvFriendInitials)).setText(FriendRequestsAdapter.initialsOf(name));
         ((TextView) findViewById(R.id.tvFriendName)).setText(name);
-        ((TextView) findViewById(R.id.tvFriendBio)).setText(bio);
-        ((TextView) findViewById(R.id.tvFriendSince)).setText(getString(R.string.friend_profile_since, since));
+
+        TextView tvBio = findViewById(R.id.tvFriendBio);
+        tvBio.setText(bio);
+        tvBio.setVisibility(bio.isEmpty() ? View.GONE : View.VISIBLE);
+
+        boolean hasSince = !since.isEmpty();
+        TextView tvSince = findViewById(R.id.tvFriendSince);
+        tvSince.setText(getString(R.string.friend_profile_since, since));
+        tvSince.setVisibility(hasSince ? View.VISIBLE : View.GONE);
+        findViewById(R.id.tvFriendAboutLabel).setVisibility(hasSince ? View.VISIBLE : View.GONE);
+
         ((TextView) findViewById(R.id.tvFriendStatus)).setText(
                 online ? R.string.friend_profile_online : R.string.friend_profile_offline);
         findViewById(R.id.vFriendOnlineDot).setVisibility(online ? View.VISIBLE : View.GONE);
 
-        // TODO (bước logic): message -> ChatActivity, voice/video -> ZegoCallHelper,
-        // block -> blockUser() (chưa có), remove -> ContactViewModel.removeContact(...)
-        findViewById(R.id.btnFriendMessage).setOnClickListener(v -> { });
-        findViewById(R.id.btnFriendVoice).setOnClickListener(v -> { });
-        findViewById(R.id.btnFriendVideo).setOnClickListener(v -> { });
+        findViewById(R.id.btnFriendMessage).setOnClickListener(v -> openChat());
+        findViewById(R.id.btnFriendVoice).setOnClickListener(v -> startCall(false));
+        findViewById(R.id.btnFriendVideo).setOnClickListener(v -> startCall(true));
         findViewById(R.id.btnFriendBlock).setOnClickListener(v ->
                 BlockFriendDialogFragment.newInstance(friendName)
                         .show(getSupportFragmentManager(), BlockFriendDialogFragment.TAG));
@@ -72,13 +92,32 @@ public class FriendProfileActivity extends AppCompatActivity
                 UnblockFriendDialogFragment.newInstance(friendName)
                         .show(getSupportFragmentManager(), UnblockFriendDialogFragment.TAG));
 
-        if (blocked) applyBlockedState(since);
+        if (blocked) applyBlockedState();
 
         setupInsets();
     }
 
+    private void openChat() {
+        if (TextUtils.isEmpty(friendUid)) return; // chạy preview: không có uid
+        Intent intent = new Intent(this, ChatActivity.class);
+        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, friendUid);
+        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, friendName);
+        startActivity(intent);
+    }
+
+    private void startCall(boolean isVideo) {
+        if (TextUtils.isEmpty(friendUid)) return;
+        ZegoSendCallInvitationButton button = new ZegoSendCallInvitationButton(this);
+        if (isVideo) {
+            ZegoCallHelper.setupVideoCallButton(button, friendUid, friendName);
+        } else {
+            ZegoCallHelper.setupVoiceCallButton(button, friendUid, friendName);
+        }
+        button.performClick();
+    }
+
     /** Frame friend_profile_blocked: avatar trơn, nút mờ, thay block/remove bằng unblock. */
-    private void applyBlockedState(String since) {
+    private void applyBlockedState() {
         int muted = ContextCompat.getColor(this, R.color.friend_blocked_muted);
 
         ((TextView) findViewById(R.id.tvFriendTagline)).setText(R.string.blocked_people_tagline);
@@ -89,9 +128,11 @@ public class FriendProfileActivity extends AppCompatActivity
         status.setText(R.string.friend_profile_blocked_status);
         status.setTextColor(muted);
 
-        ((TextView) findViewById(R.id.tvFriendSince)).setText(R.string.friend_profile_blocked_about);
+        findViewById(R.id.tvFriendAboutLabel).setVisibility(View.VISIBLE);
+        TextView about = findViewById(R.id.tvFriendSince);
+        about.setVisibility(View.VISIBLE);
+        about.setText(R.string.friend_profile_blocked_about);
 
-        // 3 nút message / voice / video: nền xám, icon + chữ xám, không bấm được
         int[] cardIds = {R.id.btnFriendMessage, R.id.btnFriendVoice, R.id.btnFriendVideo};
         for (int id : cardIds) {
             ViewGroup card = findViewById(id);
@@ -115,21 +156,38 @@ public class FriendProfileActivity extends AppCompatActivity
 
     @Override
     public void onBlockConfirmed() {
-        // TODO (bước logic): gọi blockUser() khi Backend thêm, rồi finish()
-    }
-
-    @Override
-    public void onRemoveConfirmed() {
-        // TODO (bước logic): gọi ContactViewModel.removeContact(...) rồi finish()
+        // TODO: chờ Backend thêm blockUser(), xong thì finish() để về danh bạ
+        Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show();
     }
 
     @Override
     public void onUnblockConfirmed() {
-        // TODO (bước logic): gọi unblock rồi load lại màn ở trạng thái bình thường
+        // TODO: chờ Backend thêm unblock, xong thì finish() để về blocked_list
     }
 
-    private static String orDefault(String value, String fallback) {
-        return value == null || value.trim().isEmpty() ? fallback : value;
+    @Override
+    public void onRemoveConfirmed() {
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me == null || TextUtils.isEmpty(friendUid)) { // preview: chỉ đóng màn
+            finish();
+            return;
+        }
+        String friendshipId = ContactRepository.getCompositeFriendshipId(me.getUid(), friendUid);
+        ContactRepository.getInstance().removeFriendship(friendshipId, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                finish(); // danh bạ tự cập nhật nhờ listener realtime
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                Toast.makeText(FriendProfileActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s.trim();
     }
 
     private void setupInsets() {

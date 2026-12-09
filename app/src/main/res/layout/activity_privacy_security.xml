@@ -243,7 +243,7 @@
                 android:text="@string/privacy_section_chat_privacy"
                 android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
 
-            <!-- Card: Chat privacy (chỉ UI, chưa có logic) -->
+            <!-- Card: Chat privacy -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Chatly.Profile.Card"
                 android:layout_width="match_parent"
@@ -251,46 +251,102 @@
                 android:layout_marginTop="10dp">
 
                 <LinearLayout
-                    android:id="@+id/row_locked_chats"
-                    style="@style/Widget.Chatly.Profile.Row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp">
+                    android:orientation="vertical">
 
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:importantForAccessibility="no"
-                        app:srcCompat="@drawable/ic_reg_lock"
-                        app:tint="@color/register_blue" />
-
+                    <!-- Locked chats (giữ nguyên nội dung cũ) -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/row_locked_chats"
+                        style="@style/Widget.Chatly.Profile.Row"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/privacy_locked_chats"
-                            android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_reg_lock"
+                            app:tint="@color/register_blue" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="@string/privacy_locked_chats_desc"
-                            android:textAppearance="@style/TextAppearance.Chatly.Register.Muted" />
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/privacy_locked_chats"
+                                android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/privacy_locked_chats_desc"
+                                android:textAppearance="@style/TextAppearance.Chatly.Register.Muted" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_prof_chevron"
+                            app:tint="@color/register_icon_muted" />
                     </LinearLayout>
 
-                    <ImageView
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:importantForAccessibility="no"
-                        app:srcCompat="@drawable/ic_prof_chevron"
-                        app:tint="@color/register_icon_muted" />
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/contacts_divider" />
+
+                    <!-- Blocked people (mới) -->
+                    <LinearLayout
+                        android:id="@+id/row_blocked_people"
+                        style="@style/Widget.Chatly.Profile.Row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_action_block"
+                            app:tint="@color/register_blue" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/privacy_blocked_people"
+                                android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/blocked_people_subtitle_empty"
+                                android:textAppearance="@style/TextAppearance.Chatly.Register.Muted" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_prof_chevron"
+                            app:tint="@color/register_icon_muted" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
