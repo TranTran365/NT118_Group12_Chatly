@@ -67,7 +67,7 @@ public class MessageActionsDialogFragment extends DialogFragment {
         args.putString(ARG_SENDER_ID, message.getSenderId());
 
         String t = message.getType();
-        boolean isMedia = Message.TYPE_IMAGE.equals(t) || Message.TYPE_VIDEO.equals(t);
+        boolean isMedia = !Message.TYPE_TEXT.equals(t);
         args.putString(ARG_TYPE, t);
         // Tin ảnh/video: dùng caption (URL không nên hiện ra cho người dùng)
         args.putString(ARG_CONTENT, isMedia ? message.getCaption() : message.getContent());
@@ -158,6 +158,9 @@ public class MessageActionsDialogFragment extends DialogFragment {
         if (!TextUtils.isEmpty(content)) return content;
         if (Message.TYPE_IMAGE.equals(type)) return getString(R.string.chats_preview_photo);
         if (Message.TYPE_VIDEO.equals(type)) return getString(R.string.chats_preview_video);
+        if (Message.TYPE_VOICE.equals(type)) return getString(R.string.chats_preview_voice);
+        if (Message.TYPE_FILE.equals(type)) return getString(R.string.chats_preview_file);
+        if (Message.TYPE_LOCATION.equals(type)) return getString(R.string.chats_preview_location);
         return "";
     }
 

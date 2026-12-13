@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import com.google.firebase.storage.FirebaseStorage;
 import com.google.firebase.storage.StorageReference;
 import com.google.firebase.storage.UploadTask;
+import com.group12.chatly.multimedia.MediaTypes;
 
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,7 +66,7 @@ public class StorageRepository {
                                 @NonNull StorageCallback<String> callback) {
         String sanitizedType = mediaType.toLowerCase().trim();
         String uniquePrefix = System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6) + "_";
-        String path = "chats/" + chatId + "/" + sanitizedType + "/" + uniquePrefix + originalFileName;
+        String path = "chats/" + chatId + "/" + sanitizedType + "/" + uniquePrefix + MediaTypes.safeFileName(originalFileName);
         uploadFile(path, fileUri, callback);
     }
 
@@ -76,7 +77,13 @@ public class StorageRepository {
         final AtomicBoolean callbackDispatched = new AtomicBoolean(false);
 
         StorageReference ref = firebaseStorage.getReference().child(storagePath);
-        UploadTask uploadTask = ref.putFile(fileUri);
+        final UploadTask uploadTask;
+        try {
+            uploadTask = ref.putFile(fileUri);
+        } catch (RuntimeException e) {
+            callback.onFailure("File upload failed: " + e.getMessage());
+            return;
+        }
 
         uploadTask.addOnProgressListener(snapshot -> {
             long totalBytes = snapshot.getTotalByteCount();

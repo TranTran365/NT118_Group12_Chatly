@@ -51,6 +51,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     private long otherReadAtMillis = 0;
     private boolean showTyping = false;
+    private String playingVoice;
 
     public interface OnMessageClickListener {
         void onMessageLongClick(Message message);
@@ -73,6 +74,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     public void setOnMediaClickListener(OnMediaClickListener mediaClickListener) {
         this.mediaClickListener = mediaClickListener;
+    }
+
+    public void setPlayingVoice(String source) {
+        if (java.util.Objects.equals(playingVoice, source)) return;
+        playingVoice = source;
+        notifyDataSetChanged();
     }
 
     public void setMessages(List<Message> newMessages) {
@@ -211,6 +218,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             loadMediaImage(sent.ivVideoThumbnail, msg);
             if (sent.ivPlayButton != null) {
                 sent.ivPlayButton.setVisibility(msg.isDeleted() ? View.GONE : View.VISIBLE);
+                setupMediaClick(sent.ivPlayButton, msg);
             }
             setupLongClick(sent.llBubble, msg);
         } else if (holder instanceof ReceivedVideoViewHolder) {
@@ -222,6 +230,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             loadMediaImage(recv.ivVideoThumbnail, msg);
             if (recv.ivPlayButton != null) {
                 recv.ivPlayButton.setVisibility(msg.isDeleted() ? View.GONE : View.VISIBLE);
+                setupMediaClick(recv.ivPlayButton, msg);
             }
             setupLongClick(recv.llBubble, msg);
         } else if (holder instanceof SentVoiceViewHolder) {
@@ -231,6 +240,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             sent.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindStatus(sent.imgStatus, msg);
             bindReactions(sent.tvReaction, msg);
+            bindVoiceButton(sent.ivPlayButton, msg, true);
+            setupMediaClick(sent.llBubble, msg);
             setupLongClick(sent.llBubble, msg);
         } else if (holder instanceof ReceivedVoiceViewHolder) {
             Message msg = item.message;
@@ -238,6 +249,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             bindVoiceInfo(recv.tvDuration, msg);
             recv.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindReactions(recv.tvReaction, msg);
+            bindVoiceButton(recv.ivPlayButton, msg, false);
+            setupMediaClick(recv.llBubble, msg);
             setupLongClick(recv.llBubble, msg);
         } else if (holder instanceof SentFileViewHolder) {
             Message msg = item.message;
@@ -246,6 +259,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             sent.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindStatus(sent.imgStatus, msg);
             bindReactions(sent.tvReaction, msg);
+            setupMediaClick(sent.llBubble, msg);
+            setupMediaClick(sent.ivDownloadButton, msg);
             setupLongClick(sent.llBubble, msg);
         } else if (holder instanceof ReceivedFileViewHolder) {
             Message msg = item.message;
@@ -253,6 +268,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             bindFileInfo(recv.tvFileName, recv.tvSubDetails, msg);
             recv.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindReactions(recv.tvReaction, msg);
+            setupMediaClick(recv.llBubble, msg);
+            setupMediaClick(recv.ivDownloadButton, msg);
             setupLongClick(recv.llBubble, msg);
         } else if (holder instanceof SentLocationViewHolder) {
             Message msg = item.message;
@@ -261,7 +278,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             sent.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindStatus(sent.imgStatus, msg);
             bindReactions(sent.tvReaction, msg);
-            loadMediaImage(sent.ivMapThumbnail, msg);
+            loadLocationPreview(sent.ivMapThumbnail, msg);
             setupLongClick(sent.llBubble, msg);
             if (sent.llBubble != null) {
                 sent.llBubble.setOnClickListener(v -> {
@@ -276,7 +293,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             bindLocationInfo(recv.tvLocationTitle, recv.tvLocationAddress, msg);
             recv.tvTime.setText(formatTimestamp(msg.getCreatedAt()));
             bindReactions(recv.tvReaction, msg);
-            loadMediaImage(recv.ivMapThumbnail, msg);
+            loadLocationPreview(recv.ivMapThumbnail, msg);
             setupLongClick(recv.llBubble, msg);
             if (recv.llBubble != null) {
                 recv.llBubble.setOnClickListener(v -> {
@@ -332,6 +349,29 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private void bindVoiceInfo(TextView tvDuration, Message msg) {
         java.util.Map<String, Object> meta = msg.getFileMetaData();
         tvDuration.setText(formatDuration(meta != null ? meta.get("duration") : null));
+    }
+
+    private void bindVoiceButton(ImageView button, Message msg, boolean sent) {
+        if (button == null) return;
+        boolean playing = playingVoice != null && playingVoice.equals(msg.getContent());
+        button.setImageResource(playing ? R.drawable.ic_voice_pause
+                : sent ? R.drawable.ic_play_sent : R.drawable.ic_play_received);
+        setupMediaClick(button, msg);
+    }
+
+    private void setupMediaClick(View view, Message msg) {
+        if (view == null) return;
+        view.setOnClickListener(v -> {
+            if (mediaClickListener != null && !msg.isDeleted()) mediaClickListener.onMediaClick(msg);
+        });
+    }
+
+    private void loadLocationPreview(ImageView imageView, Message msg) {
+        if (imageView == null) return;
+        Glide.with(imageView.getContext()).clear(imageView);
+        imageView.setImageResource(R.drawable.bg_map_placeholder);
+        setupMediaClick(imageView, msg);
+        setupLongClick(imageView, msg);
     }
 
     private void bindFileInfo(TextView tvFileName, TextView tvSubDetails, Message msg) {

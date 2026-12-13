@@ -215,6 +215,10 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
     private void startZegoCall(Contact contact, boolean isVideo) {
         if (contact == null || TextUtils.isEmpty(contact.getUserId()) || getContext() == null) return;
+        if (!ZegoCallHelper.isInitialized()) {
+            Toast.makeText(requireContext(), R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
         ZegoSendCallInvitationButton button = new ZegoSendCallInvitationButton(requireContext());
         if (isVideo) {
             ZegoCallHelper.setupVideoCallButton(button, contact.getUserId(), contact.getDisplayName());

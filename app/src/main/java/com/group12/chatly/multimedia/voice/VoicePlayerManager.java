@@ -33,6 +33,7 @@ public class VoicePlayerManager {
     private MediaPlayer mediaPlayer;
     private String currentAudioSource;
     private boolean isPlaying = false;
+    private boolean isPreparing = false;
     private PlaybackListener currentListener;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
@@ -72,6 +73,7 @@ public class VoicePlayerManager {
 
         // If clicking on same audio that is currently paused, resume it
         if (audioSource.equals(currentAudioSource) && mediaPlayer != null) {
+            if (isPreparing) return;
             if (!isPlaying) {
                 resumeAudio();
                 return;
@@ -97,6 +99,7 @@ public class VoicePlayerManager {
             mediaPlayer.setDataSource(audioSource);
             mediaPlayer.setOnPreparedListener(mp -> {
                 try {
+                    isPreparing = false;
                     mp.start();
                     isPlaying = true;
                     if (currentListener != null) {
@@ -122,8 +125,9 @@ public class VoicePlayerManager {
                 return true;
             });
 
+            isPreparing = true;
             mediaPlayer.prepareAsync();
-        } catch (IOException | IllegalStateException e) {
+        } catch (IOException | RuntimeException e) {
             handlePlaybackError("Could not play audio source: " + e.getMessage());
         }
     }
@@ -168,25 +172,29 @@ public class VoicePlayerManager {
     public synchronized void stopAudio() {
         progressHandler.removeCallbacks(progressRunnable);
         isPlaying = false;
+        isPreparing = false;
         currentAudioSource = null;
         if (mediaPlayer != null) {
             try {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
                 mediaPlayer.reset();
-                mediaPlayer.release();
             } catch (Exception ignored) {
+            } finally {
+                try {
+                    mediaPlayer.release();
+                } catch (Exception ignored) {
+                }
             }
             mediaPlayer = null;
         }
+        currentListener = null;
     }
 
     private void handlePlaybackError(String errorMsg) {
         Log.e(TAG, errorMsg);
+        PlaybackListener listener = currentListener;
         stopAudio();
-        if (currentListener != null) {
-            currentListener.onPlayError(errorMsg);
+        if (listener != null) {
+            listener.onPlayError(errorMsg);
         }
     }
 
