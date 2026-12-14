@@ -15,14 +15,20 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Friendship;
+import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.data.repository.ContactRepository;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.group12.chatly.ui.chat.ChatActivity;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ContactViewModel;
 import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
 public class FriendProfileActivity extends AppCompatActivity
@@ -40,14 +46,17 @@ public class FriendProfileActivity extends AppCompatActivity
     // Chỉ dùng khi chạy thẳng màn này (không có extras): true = xem frame friend_profile_blocked.
     private static final boolean PREVIEW_BLOCKED = false;
 
+    private ContactViewModel contactViewModel;
     private String friendUid;
     private String friendName;
+    private boolean pendingFinishOnAction = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_friend_profile);
 
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
         findViewById(R.id.btnFriendProfileBack).setOnClickListener(v -> finish());
 
         Intent in = getIntent();
@@ -95,6 +104,65 @@ public class FriendProfileActivity extends AppCompatActivity
         if (blocked) applyBlockedState();
 
         setupInsets();
+        observeViewModel();
+        loadFriendDetails(blocked);
+    }
+
+    private void loadFriendDetails(boolean alreadyBlockedHint) {
+        if (TextUtils.isEmpty(friendUid)) return;
+        if (!alreadyBlockedHint) {
+            contactViewModel.checkFriendshipStatus(friendUid);
+        }
+        ChatRepository.getInstance().getUserById(friendUid, new AuthCallback<User>() {
+            @Override
+            public void onSuccess(User user) {
+                if (user == null || isFinishing() || isDestroyed()) return;
+                if (!TextUtils.isEmpty(user.getDisplayName())) {
+                    friendName = user.getDisplayName();
+                    ((TextView) findViewById(R.id.tvFriendInitials)).setText(FriendRequestsAdapter.initialsOf(friendName));
+                    ((TextView) findViewById(R.id.tvFriendName)).setText(friendName);
+                }
+                if (!alreadyBlockedHint && !TextUtils.isEmpty(user.getBio())) {
+                    TextView tvBio = findViewById(R.id.tvFriendBio);
+                    tvBio.setText(user.getBio());
+                    tvBio.setVisibility(View.VISIBLE);
+                }
+                if (!alreadyBlockedHint) {
+                    ((TextView) findViewById(R.id.tvFriendStatus)).setText(
+                            user.isOnline() ? R.string.friend_profile_online : R.string.friend_profile_offline);
+                    findViewById(R.id.vFriendOnlineDot).setVisibility(user.isOnline() ? View.VISIBLE : View.GONE);
+                }
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+            }
+        });
+    }
+
+    private void observeViewModel() {
+        contactViewModel.getFriendshipStatusState().observe(this, state -> {
+            if (state == null || state.getStatus() != AuthState.Status.SUCCESS) return;
+            Friendship f = state.getData();
+            if (f != null && Friendship.STATUS_BLOCKED.equals(f.getStatus())) {
+                applyBlockedState();
+            }
+        });
+
+        contactViewModel.getActionState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS && pendingFinishOnAction) {
+                pendingFinishOnAction = false;
+                contactViewModel.resetActionState();
+                finish();
+            } else if (state.getStatus() == AuthState.Status.ERROR) {
+                pendingFinishOnAction = false;
+                if (!TextUtils.isEmpty(state.getErrorMessage())) {
+                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                }
+                contactViewModel.resetActionState();
+            }
+        });
     }
 
     private void openChat() {
@@ -156,13 +224,22 @@ public class FriendProfileActivity extends AppCompatActivity
 
     @Override
     public void onBlockConfirmed() {
-        // TODO: chờ Backend thêm blockUser(), xong thì finish() để về danh bạ
-        Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show();
+        if (TextUtils.isEmpty(friendUid)) {
+            finish();
+            return;
+        }
+        pendingFinishOnAction = true;
+        contactViewModel.blockUser(friendUid);
     }
 
     @Override
     public void onUnblockConfirmed() {
-        // TODO: chờ Backend thêm unblock, xong thì finish() để về blocked_list
+        if (TextUtils.isEmpty(friendUid)) {
+            finish();
+            return;
+        }
+        pendingFinishOnAction = true;
+        contactViewModel.unblockUser(friendUid);
     }
 
     @Override

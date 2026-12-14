@@ -151,6 +151,16 @@ public class ContactsFragment extends Fragment
             }
             // IDLE / LOADING: giữ nguyên list hiện tại, tránh nháy empty state
         });
+
+        contactViewModel.getActionState().observe(getViewLifecycleOwner(), state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.ERROR && isAdded() && state.getErrorMessage() != null) {
+                Toast.makeText(requireContext(), state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                contactViewModel.resetActionState();
+            } else if (state.getStatus() == AuthState.Status.SUCCESS) {
+                contactViewModel.resetActionState();
+            }
+        });
     }
 
     private void setupAdapters() {
@@ -291,8 +301,10 @@ public class ContactsFragment extends Fragment
 
     @Override
     public void onBlockConfirmed() {
-        // TODO: chờ Backend thêm blockUser()
-        Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
+        if (pendingContact != null && !TextUtils.isEmpty(pendingContact.getUserId())) {
+            contactViewModel.blockUser(pendingContact.getUserId());
+            pendingContact = null;
+        }
     }
 
     @Override

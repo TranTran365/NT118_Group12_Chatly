@@ -24,9 +24,10 @@ service cloud.firestore {
       allow create: if request.auth != null &&
         (request.auth.uid == request.resource.data.requesterId || request.auth.uid == request.resource.data.receiverId);
 
-      // Chỉ cho phép cập nhật hoặc xóa nếu người dùng là 1 trong 2 bên của mối quan hệ
+      // Chỉ cho phép cập nhật hoặc xóa nếu người dùng là 1 trong 2 bên; nếu đang BLOCKED thì chỉ người chặn (blockedBy) mới được gỡ
       allow update, delete: if request.auth != null &&
-        (request.auth.uid == resource.data.requesterId || request.auth.uid == resource.data.receiverId);
+        (request.auth.uid == resource.data.requesterId || request.auth.uid == resource.data.receiverId) &&
+        (resource.data.status != 'BLOCKED' || resource.data.blockedBy == request.auth.uid);
     }
 
     // Quy tắc cho hội thoại và tin nhắn thời gian thực

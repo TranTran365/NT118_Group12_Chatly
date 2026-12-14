@@ -15,10 +15,21 @@ import java.util.Locale;
 
 public class FriendRequestsAdapter extends RecyclerView.Adapter<FriendRequestsAdapter.VH> {
 
-    /** Dữ liệu hiển thị của 1 lời mời (tạm cho UI; thay bằng Friendship/User ở bước logic). */
+    /** Dữ liệu hiển thị của 1 lời mời / người dùng. */
     public static class Item {
+        public final String uid;
+        public final String friendshipId;
         public final String name;
-        public Item(String name) { this.name = name; }
+
+        public Item(String name) {
+            this("", "", name);
+        }
+
+        public Item(String uid, String friendshipId, String name) {
+            this.uid = uid;
+            this.friendshipId = friendshipId;
+            this.name = name;
+        }
     }
 
     public interface Listener {

@@ -2,17 +2,23 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ContactViewModel;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,9 +26,7 @@ import java.util.List;
 public class BlockedPeopleActivity extends AppCompatActivity
         implements UnblockFriendDialogFragment.Listener {
 
-    // TODO: bỏ khi làm logic. true = xem frame blocked_list_empty, false = có 1 người (Quân Lê).
-    private static final boolean PREVIEW_EMPTY = true;
-
+    private ContactViewModel contactViewModel;
     private TextView tvSubtitle, tvFooter;
     private RecyclerView rvBlocked;
     private View layoutEmpty;
@@ -34,6 +38,8 @@ public class BlockedPeopleActivity extends AppCompatActivity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_blocked_people);
+
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
 
         tvSubtitle = findViewById(R.id.tvBlockedSubtitle);
         tvFooter = findViewById(R.id.tvBlockedFooter);
@@ -53,6 +59,7 @@ public class BlockedPeopleActivity extends AppCompatActivity
             @Override
             public void onOpen(FriendRequestsAdapter.Item item) {
                 Intent intent = new Intent(BlockedPeopleActivity.this, FriendProfileActivity.class);
+                intent.putExtra(FriendProfileActivity.EXTRA_UID, item.uid);
                 intent.putExtra(FriendProfileActivity.EXTRA_NAME, item.name);
                 intent.putExtra(FriendProfileActivity.EXTRA_BLOCKED, true);
                 startActivity(intent);
@@ -61,15 +68,55 @@ public class BlockedPeopleActivity extends AppCompatActivity
         rvBlocked.setAdapter(adapter);
 
         setupInsets();
-        showPreview();
+        observeViewModel();
     }
 
-    /** Dữ liệu mẫu để so với Figma. Thay bằng dữ liệu thật ở bước logic. */
-    private void showPreview() {
-        items.clear();
-        if (!PREVIEW_EMPTY) items.add(new FriendRequestsAdapter.Item("Quân Lê"));
-        adapter.notifyDataSetChanged();
-        bindState();
+    @Override
+    protected void onStart() {
+        super.onStart();
+        contactViewModel.startListeningToBlockedUsers();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        contactViewModel.stopBlockedListener();
+    }
+
+    private void observeViewModel() {
+        contactViewModel.getBlockedUsersState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS) {
+                items.clear();
+                List<User> blockedUsers = state.getData();
+                if (blockedUsers != null) {
+                    for (User user : blockedUsers) {
+                        if (user == null || TextUtils.isEmpty(user.getUserId())) continue;
+                        String name = !TextUtils.isEmpty(user.getDisplayName())
+                                ? user.getDisplayName()
+                                : getString(R.string.chats_unknown_user);
+                        items.add(new FriendRequestsAdapter.Item(user.getUserId(), "", name));
+                    }
+                }
+                adapter.notifyDataSetChanged();
+                bindState();
+            } else if (state.getStatus() == AuthState.Status.ERROR) {
+                bindState();
+                if (!TextUtils.isEmpty(state.getErrorMessage())) {
+                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        contactViewModel.getActionState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                contactViewModel.resetActionState();
+            } else if (state.getStatus() == AuthState.Status.SUCCESS) {
+                contactViewModel.resetActionState();
+            }
+        });
     }
 
     /** Cập nhật câu phụ, danh sách, footer và khối rỗng theo số người bị chặn. */
@@ -89,13 +136,10 @@ public class BlockedPeopleActivity extends AppCompatActivity
 
     @Override
     public void onUnblockConfirmed() {
-        // TODO (bước logic): gọi unblock thật cho pendingUnblock.
-        // Hiện chỉ bỏ khỏi danh sách mẫu để xem được frame rỗng.
-        if (pendingUnblock != null) {
-            items.remove(pendingUnblock);
+        if (pendingUnblock != null && !TextUtils.isEmpty(pendingUnblock.uid)) {
+            String targetUid = pendingUnblock.uid;
             pendingUnblock = null;
-            adapter.notifyDataSetChanged();
-            bindState();
+            contactViewModel.unblockUser(targetUid);
         }
     }
 

@@ -28,11 +28,13 @@ public class ContactViewModel extends ViewModel {
     private final MutableLiveData<AuthState<List<User>>> searchResultState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<List<User>>> friendsListState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<List<Friendship>>> pendingRequestsState = new MutableLiveData<>(AuthState.idle());
+    private final MutableLiveData<AuthState<List<User>>> blockedUsersState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<Friendship>> sendRequestState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<Void>> actionState = new MutableLiveData<>(AuthState.idle());
 
     private ListenerRegistration requesterListener;
     private ListenerRegistration receiverListener;
+    private ListenerRegistration blockedListener;
     private final List<Friendship> cachedRequesterFriendships = new ArrayList<>();
     private final List<Friendship> cachedReceiverFriendships = new ArrayList<>();
 
@@ -69,6 +71,14 @@ public class ContactViewModel extends ViewModel {
 
     public LiveData<AuthState<Void>> getActionState() {
         return actionState;
+    }
+
+    public LiveData<AuthState<List<User>>> getBlockedUsersState() {
+        return blockedUsersState;
+    }
+
+    public void resetActionState() {
+        actionState.setValue(AuthState.idle());
     }
 
     /**
@@ -283,6 +293,74 @@ public class ContactViewModel extends ViewModel {
         });
     }
 
+    public void blockUser(@NonNull String targetUserId) {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) {
+            actionState.setValue(AuthState.error("User is not authenticated."));
+            return;
+        }
+        actionState.setValue(AuthState.loading());
+        contactRepository.blockUser(currentUid, targetUserId, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                actionState.setValue(AuthState.success(null));
+                checkFriendshipStatus(targetUserId);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                actionState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    public void unblockUser(@NonNull String targetUserId) {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) {
+            actionState.setValue(AuthState.error("User is not authenticated."));
+            return;
+        }
+        actionState.setValue(AuthState.loading());
+        contactRepository.unblockUser(currentUid, targetUserId, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                actionState.setValue(AuthState.success(null));
+                checkFriendshipStatus(targetUserId);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                actionState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    public void startListeningToBlockedUsers() {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) return;
+
+        stopBlockedListener();
+        blockedUsersState.setValue(AuthState.loading());
+        blockedListener = contactRepository.listenBlockedUsers(currentUid, new AuthCallback<List<User>>() {
+            @Override
+            public void onSuccess(List<User> result) {
+                blockedUsersState.setValue(AuthState.success(result));
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                blockedUsersState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    public void stopBlockedListener() {
+        if (blockedListener != null) {
+            blockedListener.remove();
+            blockedListener = null;
+        }
+    }
+
     public void stopListening() {
         if (requesterListener != null) {
             requesterListener.remove();
@@ -298,6 +376,7 @@ public class ContactViewModel extends ViewModel {
     protected void onCleared() {
         super.onCleared();
         stopListening();
+        stopBlockedListener();
     }
 }
 

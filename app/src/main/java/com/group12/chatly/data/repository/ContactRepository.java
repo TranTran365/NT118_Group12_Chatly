@@ -266,6 +266,9 @@ public class ContactRepository {
                             if (Friendship.STATUS_ACCEPTED.equals(existing.getStatus())) {
                                 callback.onFailure("You are already friends with this user.");
                                 return;
+                            } else if (Friendship.STATUS_BLOCKED.equals(existing.getStatus())) {
+                                callback.onFailure("Cannot send friend request to this user.");
+                                return;
                             } else if (Friendship.STATUS_PENDING.equals(existing.getStatus())) {
                                 if (existing.getRequesterId().equals(currentUserId)) {
                                     callback.onFailure("Friend request already sent.");
@@ -420,6 +423,104 @@ public class ContactRepository {
                     callback.onSuccess(users);
                 })
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /**
+     * Blocks a user by storing a BLOCKED friendship document marked with blockedBy = currentUserId.
+     */
+    public void blockUser(@NonNull String currentUserId,
+                          @NonNull String targetUserId,
+                          @NonNull AuthCallback<Void> callback) {
+        if (currentUserId.equals(targetUserId)) {
+            callback.onFailure("Cannot block yourself.");
+            return;
+        }
+
+        String friendshipId = getCompositeFriendshipId(currentUserId, targetUserId);
+        if (friendshipId.isEmpty()) {
+            callback.onFailure("Invalid user ID.");
+            return;
+        }
+
+        Friendship blocked = new Friendship(friendshipId, currentUserId, targetUserId, Friendship.STATUS_BLOCKED);
+        blocked.setBlockedBy(currentUserId);
+
+        firestore.collection(COLLECTION_FRIENDSHIPS)
+                .document(friendshipId)
+                .set(blocked)
+                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to block user."));
+    }
+
+    /**
+     * Unblocks a user previously blocked by currentUserId.
+     */
+    public void unblockUser(@NonNull String currentUserId,
+                            @NonNull String targetUserId,
+                            @NonNull AuthCallback<Void> callback) {
+        String friendshipId = getCompositeFriendshipId(currentUserId, targetUserId);
+        if (friendshipId.isEmpty()) {
+            callback.onFailure("Invalid user ID.");
+            return;
+        }
+
+        firestore.collection(COLLECTION_FRIENDSHIPS)
+                .document(friendshipId)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (snapshot == null || !snapshot.exists()) {
+                        callback.onSuccess(null);
+                        return;
+                    }
+                    Friendship existing = snapshot.toObject(Friendship.class);
+                    if (existing != null && Friendship.STATUS_BLOCKED.equals(existing.getStatus())) {
+                        String blocker = existing.getBlockedBy();
+                        if (blocker != null && !blocker.equals(currentUserId)) {
+                            callback.onFailure("You do not have permission to unblock this user.");
+                            return;
+                        }
+                    }
+                    firestore.collection(COLLECTION_FRIENDSHIPS)
+                            .document(friendshipId)
+                            .delete()
+                            .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                            .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to unblock user."));
+                })
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to unblock user."));
+    }
+
+    /**
+     * Realtime listener for users blocked by currentUserId.
+     */
+    public ListenerRegistration listenBlockedUsers(@NonNull String currentUserId,
+                                                   @NonNull AuthCallback<List<User>> callback) {
+        return firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("blockedBy", currentUserId)
+                .addSnapshotListener((value, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    List<String> blockedIds = new ArrayList<>();
+                    if (value != null) {
+                        for (DocumentSnapshot doc : value.getDocuments()) {
+                            Friendship f = doc.toObject(Friendship.class);
+                            if (f != null && Friendship.STATUS_BLOCKED.equals(f.getStatus())) {
+                                String targetId = currentUserId.equals(f.getRequesterId())
+                                        ? f.getReceiverId()
+                                        : f.getRequesterId();
+                                if (targetId != null && !targetId.isEmpty() && !targetId.equals(currentUserId)) {
+                                    blockedIds.add(targetId);
+                                }
+                            }
+                        }
+                    }
+                    if (blockedIds.isEmpty()) {
+                        callback.onSuccess(Collections.emptyList());
+                        return;
+                    }
+                    getUsersByIds(blockedIds, callback);
+                });
     }
 }
 
