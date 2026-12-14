@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="create_group_tagline">A NEW LITTLE HANGOUT</string>
+    <string name="create_group_title">name your gang</string>
+    <string name="create_group_add_photo">add group photo · optional</string>
+    <string name="create_group_name_label">group name</string>
+    <string name="create_group_name_hint">name your group</string>
+    <string name="create_group_name_helper">a name that feels like you</string>
+    <string name="create_group_name_counter">%1$d / %2$d</string>
+    <string name="create_group_you">you</string>
+    <string name="create_group_footer">you can change the name and photo later.</string>
+    <string name="create_group_button">create group</string>
+    <plurals name="create_group_people_count">
+        <item quantity="one">%d person, one little corner</item>
+        <item quantity="other">%d people, one little corner</item>
+    </plurals>
+</resources>

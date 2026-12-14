@@ -23,6 +23,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.SimpleItemAnimator;
@@ -31,11 +32,10 @@ import com.group12.chatly.R;
 import com.group12.chatly.data.model.Contact;
 import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
-import com.group12.chatly.data.repository.AuthRepository;
-import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.group12.chatly.ui.chat.ChatActivity;
-import com.group12.chatly.ui.chat.NewChatActivity;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ContactViewModel;
 import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
 import java.text.Collator;
@@ -45,7 +45,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-public class ContactsFragment extends Fragment implements ContactActionsDialogFragment.Listener {
+public class ContactsFragment extends Fragment
+        implements ContactActionsDialogFragment.Listener,
+        BlockFriendDialogFragment.Listener,
+        RemoveFriendDialogFragment.Listener {
 
     public static final int FILTER_ALL = 0;
     public static final int FILTER_ONLINE = 1;
@@ -62,8 +65,12 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
     private View layoutContactsEmpty, layoutContactsFilters, frameContactsList, btnAddFriend;
     private TextView tvContactsTagline;
 
+    private ContactViewModel contactViewModel;
+
     private ContactsAdapter contactsAdapter;
     private ContactsOnlineAdapter onlineAdapter;
+
+    private Contact pendingContact;
 
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Contact> onlineContactsList = new ArrayList<>();
@@ -82,18 +89,26 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         etContactsSearch = view.findViewById(R.id.etContactsSearch);
 
         layoutContactsEmpty = view.findViewById(R.id.layoutContactsEmpty);
-        layoutContactsFilters = view.findViewById(R.id.layoutContactsFilters);
+        layoutContactsFilters = view.findViewById(R.id.scrollContactsFilters);
+        if (layoutContactsFilters == null) {
+            layoutContactsFilters = view.findViewById(R.id.layoutContactsFilters);
+        }
         frameContactsList = view.findViewById(R.id.frameContactsList);
         btnAddFriend = view.findViewById(R.id.btnAddFriend);
         tvContactsTagline = view.findViewById(R.id.tvContactsTagline);
 
-        view.findViewById(R.id.btnEmptyAddFriend).setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), NewChatActivity.class)));
+        View.OnClickListener openAddFriend = v ->
+                startActivity(new Intent(requireContext(), AddFriendActivity.class));
+        view.findViewById(R.id.btnEmptyAddFriend).setOnClickListener(openAddFriend);
+        btnAddFriend.setOnClickListener(openAddFriend);
         view.findViewById(R.id.btnEmptyInvite).setOnClickListener(v -> inviteFriends());
 
         // Ẩn các banner chưa có nguồn dữ liệu thật (Requests)
         View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
-        if (layoutRequestsBanner != null) layoutRequestsBanner.setVisibility(View.GONE);
+        if (layoutRequestsBanner != null) {
+            layoutRequestsBanner.setVisibility(View.GONE);
+            layoutRequestsBanner.setOnClickListener(v -> openRequests());
+        }
 
         View tvRequestsBadge = view.findViewById(R.id.tvContactsRequestsBadge);
         if (tvRequestsBadge != null) tvRequestsBadge.setVisibility(View.GONE);
@@ -105,8 +120,37 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         setupFilterTabs(view);
         setupSearch();
 
-        loadContactsData();
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
+        observeFriends();
         selectFilter(selectedFilter);
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        // Realtime listener của TV1: chỉ lấy bạn bè đã accepted
+        contactViewModel.startListeningToFriends();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        contactViewModel.stopListening();
+    }
+
+    private void observeFriends() {
+        contactViewModel.getFriendsListState().observe(getViewLifecycleOwner(), state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS) {
+                bindFriends(state.getData() != null ? state.getData() : new ArrayList<>());
+            } else if (state.getStatus() == AuthState.Status.ERROR) {
+                bindFriends(new ArrayList<>());
+                if (isAdded() && state.getErrorMessage() != null) {
+                    Toast.makeText(requireContext(), state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+            // IDLE / LOADING: giữ nguyên list hiện tại, tránh nháy empty state
+        });
     }
 
     private void setupAdapters() {
@@ -133,6 +177,11 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
                 ContactActionsDialogFragment.newInstance(contact)
                         .show(getChildFragmentManager(), ContactActionsDialogFragment.TAG);
             }
+
+            @Override
+            public void onContactProfileClick(Contact contact) {
+                openProfile(contact);
+            }
         });
 
         if (rcvContacts != null) {
@@ -146,7 +195,7 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
         // Online contacts adapter
         onlineAdapter = new ContactsOnlineAdapter();
-        onlineAdapter.setOnOnlineContactClickListener(this::openChat);
+        onlineAdapter.setOnOnlineContactClickListener(this::openProfile);
 
         if (rcvContactsOnline != null) {
             rcvContactsOnline.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
@@ -165,21 +214,17 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
                 startZegoCall(contact, false);
                 break;
             case PROFILE:
-                ContactProfileBottomSheet.newInstance(contact)
-                        .show(getChildFragmentManager(), ContactProfileBottomSheet.TAG);
+                openProfile(contact);
                 break;
             case BLOCK:
-                confirm("Block " + contact.getDisplayName() + "?",
-                        "They won't be able to message or call you.",
-                        () -> {
-                            // TODO: chờ Backend thêm blockUser()
-                            Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
-                        });
+                pendingContact = contact;
+                BlockFriendDialogFragment.newInstance(contact.getDisplayName())
+                        .show(getChildFragmentManager(), BlockFriendDialogFragment.TAG);
                 break;
             case REMOVE:
-                confirm("Remove " + contact.getDisplayName() + "?",
-                        "You will no longer be friends.",
-                        () -> removeContact(contact));
+                pendingContact = contact;
+                RemoveFriendDialogFragment.newInstance(contact.getDisplayName())
+                        .show(getChildFragmentManager(), RemoveFriendDialogFragment.TAG);
                 break;
         }
     }
@@ -201,8 +246,7 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         ContactRepository.getInstance().removeFriendship(friendshipId, new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void result) {
-                if (!isAdded()) return;
-                loadContactsData();   // load lại danh sách
+                // Không cần reload: listener realtime trong ContactViewModel tự cập nhật list
             }
 
             @Override
@@ -232,6 +276,30 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         startActivity(intent);
     }
 
+    private void openProfile(Contact contact) {
+        if (contact == null || TextUtils.isEmpty(contact.getUserId()) || getContext() == null) return;
+        Intent intent = new Intent(requireContext(), FriendProfileActivity.class);
+        intent.putExtra(FriendProfileActivity.EXTRA_UID, contact.getUserId());
+        intent.putExtra(FriendProfileActivity.EXTRA_NAME, contact.getDisplayName());
+        intent.putExtra(FriendProfileActivity.EXTRA_ONLINE, contact.isOnline());
+        startActivity(intent);
+    }
+
+    private void openRequests() {
+        startActivity(new Intent(requireContext(), FriendRequestsActivity.class));
+    }
+
+    @Override
+    public void onBlockConfirmed() {
+        // TODO: chờ Backend thêm blockUser()
+        Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onRemoveConfirmed() {
+        if (pendingContact != null) removeContact(pendingContact); // hàm có sẵn, gọi removeFriendship thật
+    }
+
     private void setupFilterTabs(View view) {
         filterTabs = new View[]{
                 view.findViewById(R.id.tvContactsFilterAll),
@@ -241,7 +309,9 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         for (int i = 0; i < filterTabs.length; i++) {
             if (filterTabs[i] == null) continue;
             final int tabIndex = i;
-            filterTabs[i].setOnClickListener(v -> selectFilter(tabIndex));
+            filterTabs[i].setOnClickListener(v -> {
+                if (tabIndex == 2) openRequests(); else selectFilter(tabIndex);
+            });
         }
     }
 
@@ -261,62 +331,45 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         });
     }
 
-    private void loadContactsData() {
-        String myUid = AuthRepository.getInstance().getCurrentUserId();
-        ChatRepository.getInstance().getAllUsers(new AuthCallback<List<User>>() {
-            @Override
-            public void onSuccess(List<User> users) {
-                allContacts.clear();
-                onlineContactsList.clear();
+    private void bindFriends(List<User> users) {
+        allContacts.clear();
+        onlineContactsList.clear();
 
-                List<Contact> rawContacts = new ArrayList<>();
-                for (User user : users) {
-                    String uid = user.getUserId();
-                    if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
+        List<Contact> rawContacts = new ArrayList<>();
+        for (User user : users) {
+            String uid = user.getUserId();
+            if (TextUtils.isEmpty(uid)) continue;
 
-                    String name = TextUtils.isEmpty(user.getDisplayName())
-                            ? getString(R.string.chats_unknown_user) : user.getDisplayName();
-                    String statusText = user.isOnline()
-                            ? "online"
-                            : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
+            String name = TextUtils.isEmpty(user.getDisplayName())
+                    ? getString(R.string.chats_unknown_user) : user.getDisplayName();
+            String statusText = user.isOnline()
+                    ? "online"
+                    : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
 
-                    Contact contact = new Contact(
-                            uid, name, statusText, user.isOnline(),
-                            user.getAvatarUrl(), getGroupLetter(name), false
-                    );
-                    rawContacts.add(contact);
-                    if (user.isOnline()) {
-                        onlineContactsList.add(contact);
-                    }
-                }
-
-                // Sắp xếp theo tên (dùng Collator tiếng Việt)
-                Collator collator = Collator.getInstance(new Locale("vi", "VN"));
-                Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
-
-                allContacts.addAll(rawContacts);
-                setEmptyState(allContacts.isEmpty());
-
-                updateOnlineHeader();
-
-                if (onlineAdapter != null) {
-                    onlineAdapter.setOnlineContacts(onlineContactsList);
-                }
-
-                filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+            Contact contact = new Contact(
+                    uid, name, statusText, user.isOnline(),
+                    user.getAvatarUrl(), getGroupLetter(name), false
+            );
+            rawContacts.add(contact);
+            if (user.isOnline()) {
+                onlineContactsList.add(contact);
             }
+        }
 
-            @Override
-            public void onFailure(String errorMessage) {
-                allContacts.clear();
-                onlineContactsList.clear();
-                updateOnlineHeader();
-                if (contactsAdapter != null) {
-                    contactsAdapter.setContacts(new ArrayList<>());
-                }
-                setEmptyState(true);
-            }
-        });
+        // Sắp xếp theo tên (dùng Collator tiếng Việt)
+        Collator collator = Collator.getInstance(new Locale("vi", "VN"));
+        Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
+
+        allContacts.addAll(rawContacts);
+        setEmptyState(allContacts.isEmpty());
+
+        updateOnlineHeader();
+
+        if (onlineAdapter != null) {
+            onlineAdapter.setOnlineContacts(onlineContactsList);
+        }
+
+        filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
     }
 
     private void setEmptyState(boolean empty) {

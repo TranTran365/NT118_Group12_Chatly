@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_requests_tagline">A FEW NEW HELLOS</string>
+    <string name="friend_requests_title">people said hey</string>
+    <string name="friend_requests_tab_received">received · %1$d</string>
+    <string name="friend_requests_tab_sent">sent</string>
+    <string name="friend_requests_subtitle">%1$d new faces. your call, always.</string>
+    <string name="friend_requests_said_hey">said hey · today</string>
+    <string name="friend_requests_accept">accept</string>
+    <string name="friend_requests_decline">decline</string>
+
+    <string name="friend_requests_sent_subtitle">your hello is on its way.</string>
+    <string name="friend_requests_sent_status">sent today · awaiting a hello</string>
+    <plurals name="friend_requests_sent_footer">
+        <item quantity="one">%d request waiting · no need to send it twice</item>
+        <item quantity="other">%d requests waiting · no need to send it twice</item>
+    </plurals>
+
+    <string name="friend_requests_tagline_empty">ROOM FOR NEW HELLOS</string>
+    <string name="friend_requests_tab_received_empty">received</string>
+    <string name="friend_requests_empty_chip">all caught up</string>
+    <string name="friend_requests_empty_title">a quiet little\ncorner for now.</string>
+    <string name="friend_requests_empty_body">new friend requests will land here. you can always be the first to say hey.</string>
+    <string name="friend_requests_empty_button">add a friend</string>
+
+    <string name="friend_requests_sent_empty_title">no hellos waiting</string>
+    <string name="friend_requests_sent_empty_body">you haven\'t got any outgoing requests. find someone and send a friendly hello.</string>
+</resources>

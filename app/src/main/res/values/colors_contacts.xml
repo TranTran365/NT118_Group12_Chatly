@@ -5,4 +5,6 @@
     <color name="contacts_divider">#E2E8F0</color>
 
     <color name="contacts_alphabet_idle">#94A3B8</color>
+    <color name="contacts_search_hint">#94A3B8</color>
+    <color name="contacts_empty_subtitle">#475569</color>
 </resources>

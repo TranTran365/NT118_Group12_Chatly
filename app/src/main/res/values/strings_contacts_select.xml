@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contacts_select_tagline">START A GROUP</string>
+    <string name="contacts_select_title">bring your people</string>
+    <string name="contacts_select_subtitle">%1$d selected · pick your group members</string>
+    <string name="contacts_select_next">next</string>
+    <plurals name="contacts_select_next_count">
+        <item quantity="one">next · %d person</item>
+        <item quantity="other">next · %d people</item>
+    </plurals>
+</resources>

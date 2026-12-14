@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="friend_blocked_muted">#7C8AA5</color>
+    <color name="friend_blocked_card">#EDF1F8</color>
+</resources>

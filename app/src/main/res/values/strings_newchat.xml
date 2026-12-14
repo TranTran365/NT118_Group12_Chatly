@@ -4,4 +4,11 @@
     <string name="new_chat_search_hint">find your people</string>
     <string name="new_chat_empty">No one here yet. Ask a friend to sign up!</string>
     <string name="new_chat_no_match">no one matches that</string>
+
+    <string name="new_chat_tagline">NEW CHAT</string>
+    <string name="new_chat_subtitle">tap a person to open your conversation.</string>
+    <string name="new_chat_start_group">start a group</string>
+    <string name="new_chat_status_online">online</string>
+    <string name="new_chat_status_offline">offline</string>
+    <string name="new_chat_last_seen">last seen %1$s</string>
 </resources>

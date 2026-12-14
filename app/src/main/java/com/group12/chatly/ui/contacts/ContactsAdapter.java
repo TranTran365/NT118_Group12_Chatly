@@ -28,6 +28,8 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.Contac
         void onContactVideoClick(Contact contact);
 
         void onContactLongClick(Contact contact);
+
+        void onContactProfileClick(Contact contact);
     }
 
     private final List<Contact> contacts = new ArrayList<>();
@@ -130,10 +132,11 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.Contac
                 tvContactInitials.setText(contact.getInitials());
             }
 
-            // 3. Đường kẻ divider
+            // 3. Đường kẻ divider (Ẩn ở item cuối danh sách và item cuối của mỗi nhóm chữ cái)
             if (vContactDivider != null) {
-                boolean isLastItem = (position == getItemCount() - 1);
-                vContactDivider.setVisibility(isLastItem ? View.GONE : View.VISIBLE);
+                boolean isLastInGroup = (position == getItemCount() - 1)
+                        || (position + 1 < getItemCount() && contacts.get(position + 1).isShowGroupHeader());
+                vContactDivider.setVisibility(isLastInGroup ? View.GONE : View.VISIBLE);
             }
 
             // 4. Trạng thái Swipe
@@ -153,7 +156,7 @@ public class ContactsAdapter extends RecyclerView.Adapter<ContactsAdapter.Contac
                     if (pos == swipedPosition) {
                         collapseSwipe();
                     } else if (listener != null) {
-                        listener.onContactMessageClick(contact);
+                        listener.onContactProfileClick(contact);
                     }
                     return true;
                 }

@@ -32,7 +32,7 @@
         android:orientation="horizontal"
         android:paddingStart="24dp"
         android:paddingTop="8dp"
-        android:paddingEnd="24dp"
+        android:paddingEnd="32dp"
         android:paddingBottom="8dp">
 
         <FrameLayout
@@ -98,12 +98,18 @@
             android:id="@+id/btnContactMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:orientation="vertical"
+            android:padding="4dp">
 
             <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:contentDescription="@string/contacts_cd_message"
                 android:src="@drawable/ic_contacts_message"
                 app:tint="@color/surface_deep" />
