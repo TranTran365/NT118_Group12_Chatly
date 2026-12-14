@@ -119,6 +119,7 @@ public class ChatsViewModel extends AndroidViewModel {
      */
     private void updateTyping(List<Chat> chats) {
         for (Chat chat : chats) {
+            if (Chat.TYPE_GROUP.equals(chat.getType())) continue;
             String otherId = chat.otherMemberId(myUid);
             if (otherId == null) continue;
 
@@ -166,6 +167,10 @@ public class ChatsViewModel extends AndroidViewModel {
         boolean waiting = false;
 
         for (Chat chat : latestChats) {
+            if (Chat.TYPE_GROUP.equals(chat.getType())) {
+                result.add(toGroupItem(chat));
+                continue;
+            }
             String otherId = chat.otherMemberId(myUid);
             if (otherId == null) continue;
 
@@ -235,6 +240,19 @@ public class ChatsViewModel extends AndroidViewModel {
         });
     }
 
+    private ChatItem toGroupItem(Chat chat) {
+        Application app = getApplication();
+        String name = !TextUtils.isEmpty(chat.getName())
+                ? chat.getName()
+                : app.getString(R.string.chats_filter_groups);
+        String preview = buildPreview(chat);
+        long time = resolveTimeMillis(chat);
+
+        return new ChatItem(chat.getChatId(), "", name, chat.getAvatarUrl(),
+                preview, time, chat.unreadFor(myUid),
+                true, false);
+    }
+
     private ChatItem toItem(Chat chat, String otherId, User other) {
         Application app = getApplication();
 
@@ -243,8 +261,18 @@ public class ChatsViewModel extends AndroidViewModel {
             name = app.getString(R.string.chats_unknown_user);
         }
 
+        String preview = buildPreview(chat);
+        long time = resolveTimeMillis(chat);
+
+        return new ChatItem(chat.getChatId(), otherId, name, other.getAvatarUrl(),
+                preview, time, chat.unreadFor(myUid),
+                Chat.TYPE_GROUP.equals(chat.getType()),
+                typingChats.contains(chat.getChatId()));
+    }
+
+    private String buildPreview(Chat chat) {
+        Application app = getApplication();
         String preview = "";
-        long time = 0;
         Chat.LastMessage last = chat.lastMessageInfo();
         if (last != null) {
             String text = last.getText() == null ? "" : last.getText();
@@ -266,18 +294,20 @@ public class ChatsViewModel extends AndroidViewModel {
             if (myUid.equals(last.getSenderId())) {
                 preview = app.getString(R.string.chats_preview_you) + preview;
             }
-            if (last.getTimestamp() != null) {
-                time = last.getTimestamp().toDate().getTime();
-            }
+        }
+        return preview;
+    }
+
+    private long resolveTimeMillis(Chat chat) {
+        long time = 0;
+        Chat.LastMessage last = chat.lastMessageInfo();
+        if (last != null && last.getTimestamp() != null) {
+            time = last.getTimestamp().toDate().getTime();
         }
         if (time == 0 && chat.getUpdatedAt() != null) {
             time = chat.getUpdatedAt().toDate().getTime();
         }
-
-        return new ChatItem(chat.getChatId(), otherId, name, other.getAvatarUrl(),
-                preview, time, chat.unreadFor(myUid),
-                Chat.TYPE_GROUP.equals(chat.getType()),
-                typingChats.contains(chat.getChatId()));
+        return time;
     }
 
     @Override

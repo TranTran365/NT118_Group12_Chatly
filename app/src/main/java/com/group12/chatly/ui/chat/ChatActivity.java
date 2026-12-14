@@ -44,6 +44,9 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     public static final String EXTRA_TARGET_USER_ID = "extra_target_user_id";
     public static final String EXTRA_TARGET_USER_NAME = "extra_target_user_name";
+    public static final String EXTRA_CHAT_ID = "extra_chat_id";
+    public static final String EXTRA_IS_GROUP = "extra_is_group";
+    public static final String EXTRA_GROUP_NAME = "extra_group_name";
 
     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
     private static final long TYPING_IDLE_MS = 3000;     // ngừng gõ 3s thì tắt
@@ -53,6 +56,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private String targetUserId;
     private String targetUserName;
     private String chatId;
+    private boolean isGroup = false;
+    private List<String> groupParticipantIds = new java.util.ArrayList<>();
 
     private RecyclerView rcvMessages;
     private EditText etMessage;
@@ -101,14 +106,26 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         currentUserId = AuthRepository.getInstance().getCurrentUserId();
         targetUserId = getIntent().getStringExtra(EXTRA_TARGET_USER_ID);
         targetUserName = getIntent().getStringExtra(EXTRA_TARGET_USER_NAME);
+        String extraChatId = getIntent().getStringExtra(EXTRA_CHAT_ID);
+        isGroup = getIntent().getBooleanExtra(EXTRA_IS_GROUP, false);
+        String groupName = getIntent().getStringExtra(EXTRA_GROUP_NAME);
 
-        if (currentUserId == null || targetUserId == null) {
+        if (currentUserId == null || (!isGroup && targetUserId == null) || (isGroup && TextUtils.isEmpty(extraChatId))) {
             Toast.makeText(this, "User information missing", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
-        chatId = ChatRepository.getDirectChatId(currentUserId, targetUserId);
+        if (isGroup) {
+            chatId = extraChatId;
+            if (!TextUtils.isEmpty(groupName)) {
+                targetUserName = groupName;
+            }
+        } else {
+            chatId = !TextUtils.isEmpty(extraChatId)
+                    ? extraChatId
+                    : ChatRepository.getDirectChatId(currentUserId, targetUserId);
+        }
         chatRepository = ChatRepository.getInstance();
 
         initViews();
@@ -142,30 +159,58 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         btnAttachment = findViewById(R.id.btnAttachment);
         btnScrollBottom = findViewById(R.id.btnScrollBottom);
 
-        tvUserName.setText(targetUserName != null ? targetUserName : "User");
-        tvUserStatus.setText(R.string.chat_status_online);
+        tvUserName.setText(targetUserName != null ? targetUserName : (isGroup ? "Group" : "User"));
+        tvUserStatus.setText(isGroup ? "" : getString(R.string.chat_status_online));
 
         ImageView imgAvatar = findViewById(R.id.imgAvatar);
-        chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
-            @Override
-            public void onSuccess(com.group12.chatly.data.model.User user) {
-                if (user != null && !isFinishing() && !isDestroyed()) {
-                    if (!TextUtils.isEmpty(user.getDisplayName())) {
-                        tvUserName.setText(user.getDisplayName());
+        if (isGroup) {
+            chatRepository.getChatById(chatId, new AuthCallback<com.group12.chatly.data.model.Chat>() {
+                @Override
+                public void onSuccess(com.group12.chatly.data.model.Chat chat) {
+                    if (chat == null || isFinishing() || isDestroyed()) return;
+                    if (chat.getParticipants() != null) {
+                        groupParticipantIds = new java.util.ArrayList<>(chat.getParticipants());
+                        tvUserStatus.setText(getResources().getQuantityString(
+                                R.plurals.create_group_people_count,
+                                groupParticipantIds.size(), groupParticipantIds.size()));
                     }
-                    if (!TextUtils.isEmpty(user.getAvatarUrl()) && imgAvatar != null) {
+                    if (!TextUtils.isEmpty(chat.getName())) {
+                        tvUserName.setText(chat.getName());
+                    }
+                    if (!TextUtils.isEmpty(chat.getAvatarUrl()) && imgAvatar != null) {
                         com.bumptech.glide.Glide.with(ChatActivity.this)
-                                .load(user.getAvatarUrl())
+                                .load(chat.getAvatarUrl())
                                 .circleCrop()
                                 .into(imgAvatar);
                     }
                 }
-            }
 
-            @Override
-            public void onFailure(String errorMessage) {
-            }
-        });
+                @Override
+                public void onFailure(String errorMessage) {
+                }
+            });
+        } else {
+            chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
+                @Override
+                public void onSuccess(com.group12.chatly.data.model.User user) {
+                    if (user != null && !isFinishing() && !isDestroyed()) {
+                        if (!TextUtils.isEmpty(user.getDisplayName())) {
+                            tvUserName.setText(user.getDisplayName());
+                        }
+                        if (!TextUtils.isEmpty(user.getAvatarUrl()) && imgAvatar != null) {
+                            com.bumptech.glide.Glide.with(ChatActivity.this)
+                                    .load(user.getAvatarUrl())
+                                    .circleCrop()
+                                    .into(imgAvatar);
+                        }
+                    }
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                }
+            });
+        }
 
         emojiPicker = new EmojiPickerController(findViewById(R.id.layoutEmojiPicker), etMessage);
     }
@@ -283,7 +328,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         etMessage.setText(""); // ô trống -> TextWatcher tự tắt trạng thái gõ
         Message msg = Message.newText(currentUserId, "", "", text);
 
-        chatRepository.sendMessage(chatId, targetUserId, msg, new AuthCallback<Void>() {
+        AuthCallback<Void> sendCallback = new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 // Sent successfully
@@ -295,7 +340,13 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                 etMessage.setText(text);
                 etMessage.setSelection(text.length());
             }
-        });
+        };
+
+        if (isGroup) {
+            chatRepository.sendGroupMessage(chatId, groupParticipantIds, msg, sendCallback);
+        } else {
+            chatRepository.sendMessage(chatId, targetUserId, msg, sendCallback);
+        }
     }
 
     private void listenMessages() {
@@ -342,6 +393,11 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     /** Theo dõi document chat: người kia đã đọc đến đâu (✓✓) và có đang gõ không. */
     private void listenChatState() {
         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
+            if (isGroup && chat != null && chat.getParticipants() != null) {
+                groupParticipantIds = new java.util.ArrayList<>(chat.getParticipants());
+                return;
+            }
+            if (targetUserId == null) return;
             long otherReadAt = chat == null ? 0 : chat.readAtMillisOf(targetUserId);
             messageAdapter.setOtherReadAtMillis(otherReadAt);
 

@@ -17,14 +17,20 @@ import java.util.List;
 
 public class ContactsSelectAdapter extends RecyclerView.Adapter<ContactsSelectAdapter.VH> {
 
-    /** Dữ liệu hiển thị (tạm cho UI; thay bằng User/Contact ở bước logic). */
+    /** Dữ liệu hiển thị của thành viên được chọn. */
     public static class Item {
+        public final String uid;
         public final String name;
         public final String status;
         public final boolean online;
         public boolean selected;
 
         public Item(String name, String status, boolean online) {
+            this("", name, status, online);
+        }
+
+        public Item(String uid, String name, String status, boolean online) {
+            this.uid = uid;
             this.name = name;
             this.status = status;
             this.online = online;
@@ -59,9 +65,10 @@ public class ContactsSelectAdapter extends RecyclerView.Adapter<ContactsSelectAd
     @Override
     public void onBindViewHolder(@NonNull VH h, int position) {
         Item item = shown.get(position);
-        char letter = Character.toUpperCase(item.name.charAt(0));
-        boolean showLetter = position == 0
-                || letter != Character.toUpperCase(shown.get(position - 1).name.charAt(0));
+        char letter = (item.name != null && !item.name.isEmpty()) ? Character.toUpperCase(item.name.charAt(0)) : '#';
+        String prevName = position > 0 ? shown.get(position - 1).name : "";
+        char prevLetter = (prevName != null && !prevName.isEmpty()) ? Character.toUpperCase(prevName.charAt(0)) : '#';
+        boolean showLetter = position == 0 || letter != prevLetter;
         h.tvLetter.setVisibility(showLetter ? View.VISIBLE : View.GONE);
         h.tvLetter.setText(String.valueOf(letter));
 

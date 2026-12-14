@@ -3,31 +3,39 @@ package com.group12.chatly.ui.contacts;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ContactViewModel;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class ContactsSelectActivity extends AppCompatActivity {
 
-    // true = mở sẵn 2 người đã chọn như frame Figma; false = bắt đầu trống (đúng luồng thật)
-    private static final boolean PREVIEW_PRESELECT = false;
-
+    private ContactViewModel contactViewModel;
     private final List<ContactsSelectAdapter.Item> all = new ArrayList<>();
     /** Thứ tự chọn (chip hiện theo thứ tự này). */
     private final List<ContactsSelectAdapter.Item> selectedOrder = new ArrayList<>();
@@ -38,10 +46,19 @@ public class ContactsSelectActivity extends AppCompatActivity {
     private View btnNext, scrollChips;
     private LinearLayout layoutChips;
 
+    private final ActivityResultLauncher<Intent> createGroupLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK) {
+                    finish();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_contacts_select);
+
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
 
         etSearch = findViewById(R.id.etSelectSearch);
         tvCount = findViewById(R.id.tvSelectCount);
@@ -65,31 +82,75 @@ public class ContactsSelectActivity extends AppCompatActivity {
 
         btnNext.setOnClickListener(v -> {
             ArrayList<String> names = new ArrayList<>();
-            for (ContactsSelectAdapter.Item it : selectedOrder) names.add(it.name);
+            ArrayList<String> ids = new ArrayList<>();
+            for (ContactsSelectAdapter.Item it : selectedOrder) {
+                names.add(it.name);
+                ids.add(it.uid);
+            }
             Intent i = new Intent(this, CreateGroupActivity.class);
             i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_NAMES, names);
-            startActivity(i);
+            i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_IDS, ids);
+            createGroupLauncher.launch(i);
         });
 
         setupInsets();
-        showPreview();
+        observeFriends();
+        refreshSelection();
     }
 
-    /** Dữ liệu mẫu để so với Figma. Thay bằng danh sách bạn bè thật ở bước logic. */
-    private void showPreview() {
+    @Override
+    protected void onStart() {
+        super.onStart();
+        contactViewModel.startListeningToFriends();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        contactViewModel.stopListening();
+    }
+
+    private void observeFriends() {
+        contactViewModel.getFriendsListState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS) {
+                bindFriends(state.getData() != null ? state.getData() : Collections.emptyList());
+            } else if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void bindFriends(List<User> users) {
+        Set<String> selectedIds = new HashSet<>();
+        for (ContactsSelectAdapter.Item it : selectedOrder) {
+            selectedIds.add(it.uid);
+        }
+
         all.clear();
-        all.add(new ContactsSelectAdapter.Item("Linh Trần", "online", true));
-        all.add(new ContactsSelectAdapter.Item("Minh Anh", "online · ready to yap", true));
-        all.add(new ContactsSelectAdapter.Item("Tuấn Nguyễn", "last seen 12 minutes ago", false));
+        List<ContactsSelectAdapter.Item> updatedSelected = new ArrayList<>();
+        for (User user : users) {
+            if (user == null || TextUtils.isEmpty(user.getUserId())) continue;
+            String name = !TextUtils.isEmpty(user.getDisplayName())
+                    ? user.getDisplayName()
+                    : getString(R.string.chats_unknown_user);
+            String status = user.isOnline()
+                    ? getString(R.string.contacts_status_online)
+                    : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
+            ContactsSelectAdapter.Item item = new ContactsSelectAdapter.Item(
+                    user.getUserId(), name, status, user.isOnline());
+            if (selectedIds.contains(user.getUserId())) {
+                item.selected = true;
+                updatedSelected.add(item);
+            }
+            all.add(item);
+        }
         Collections.sort(all, (a, b) -> a.name.compareToIgnoreCase(b.name));
 
-        if (PREVIEW_PRESELECT) {
-            toggle(all.get(1));
-            toggle(all.get(0));
-        } else {
-            applyFilter();
-            refreshSelection();
-        }
+        selectedOrder.clear();
+        selectedOrder.addAll(updatedSelected);
+        applyFilter();
+        refreshSelection();
     }
 
     private void toggle(ContactsSelectAdapter.Item item) {

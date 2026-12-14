@@ -47,6 +47,14 @@ public class StorageRepository {
     }
 
     /**
+     * Uploads group chat avatar to /chats/{chatId}/avatar/group_avatar.jpg.
+     */
+    public void uploadGroupAvatar(@NonNull String chatId, @NonNull Uri fileUri, @NonNull StorageCallback<String> callback) {
+        String path = "chats/" + chatId + "/avatar/group_avatar.jpg";
+        uploadFile(path, fileUri, callback);
+    }
+
+    /**
      * Uploads voice audio message (.m4a) to /chats/{chatId}/voices/{uniqueId}.m4a.
      */
     public void uploadVoiceMessage(@NonNull String chatId, @NonNull Uri fileUri, @NonNull StorageCallback<String> callback) {

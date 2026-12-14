@@ -1,84 +1,187 @@
 package com.group12.chatly.ui.contacts;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.bumptech.glide.Glide;
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Chat;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.multimedia.MediaPickerHelper;
+import com.group12.chatly.ui.chat.ChatActivity;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ChatViewModel;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class CreateGroupActivity extends AppCompatActivity {
 
     /** ArrayList<String> tên các bạn đã chọn ở màn select (theo thứ tự chọn). */
     public static final String EXTRA_MEMBER_NAMES = "extra_member_names";
+    /** ArrayList<String> UIDs các bạn đã chọn ở màn select. */
+    public static final String EXTRA_MEMBER_IDS = "extra_member_ids";
     private static final int MAX_NAME = 50;
 
+    private ChatViewModel chatViewModel;
     private final List<GroupMembersAdapter.Item> members = new ArrayList<>();
+    private final List<String> memberIds = new ArrayList<>();
+    private GroupMembersAdapter membersAdapter;
+
     private EditText etName;
     private TextView tvCounter;
-    private View btnCreate;
+    private View btnCreate, btnGroupPhoto;
+    private Uri selectedAvatarUri;
+    private ActivityResultLauncher<PickVisualMediaRequest> imagePickerLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_create_group);
 
+        chatViewModel = new ViewModelProvider(this).get(ChatViewModel.class);
+
         etName = findViewById(R.id.etGroupName);
         tvCounter = findViewById(R.id.tvGroupNameCounter);
         btnCreate = findViewById(R.id.btnCreateGroup);
+        btnGroupPhoto = findViewById(R.id.btnGroupPhoto);
 
         findViewById(R.id.btnCreateGroupBack).setOnClickListener(v -> finish());
 
-        // TODO (bước logic): mở bộ chọn ảnh (MediaPickerHelper) cho ảnh nhóm
-        findViewById(R.id.btnGroupPhoto).setOnClickListener(v -> { });
-        findViewById(R.id.tvGroupAddPhoto).setOnClickListener(v -> { });
+        imagePickerLauncher = MediaPickerHelper.registerSingleImagePicker(this, this::onGroupAvatarSelected);
+        View.OnClickListener pickPhotoClick = v -> MediaPickerHelper.launchSingleImagePicker(imagePickerLauncher);
+        btnGroupPhoto.setOnClickListener(pickPhotoClick);
+        findViewById(R.id.tvGroupAddPhoto).setOnClickListener(pickPhotoClick);
 
         bindMembers();
+        loadCurrentUserInitials();
 
         etName.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bindName(); }
             @Override public void afterTextChanged(Editable s) { }
         });
-        // Giá trị mẫu để so với Figma
-        etName.setText("the coffee crew");
+        bindName();
 
-        btnCreate.setOnClickListener(v -> {
-            // TODO (bước logic): ChatRepository.createGroupChat(...) rồi mở ChatActivity của nhóm
-        });
+        btnCreate.setOnClickListener(v -> createGroup());
 
+        observeViewModel();
         setupInsets();
+    }
+
+    private void onGroupAvatarSelected(Uri uri) {
+        if (uri == null) return;
+        selectedAvatarUri = uri;
+        if (btnGroupPhoto instanceof ViewGroup && ((ViewGroup) btnGroupPhoto).getChildCount() > 1) {
+            View child = ((ViewGroup) btnGroupPhoto).getChildAt(1);
+            if (child instanceof ImageView) {
+                ImageView iv = (ImageView) child;
+                iv.setImageTintList(null);
+                ViewGroup.LayoutParams lp = iv.getLayoutParams();
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                iv.setLayoutParams(lp);
+                Glide.with(this).load(uri).circleCrop().into(iv);
+            }
+        }
+    }
+
+    private void loadCurrentUserInitials() {
+        AuthRepository.getInstance().getCurrentUserProfile(new AuthCallback<User>() {
+            @Override
+            public void onSuccess(User user) {
+                if (user == null || members.isEmpty() || isFinishing() || isDestroyed()) return;
+                String initials = FriendRequestsAdapter.initialsOf(user.getDisplayName());
+                members.set(0, new GroupMembersAdapter.Item(getString(R.string.create_group_you), initials));
+                if (membersAdapter != null) {
+                    membersAdapter.notifyItemChanged(0);
+                }
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+            }
+        });
+    }
+
+    private void createGroup() {
+        String name = etName.getText().toString().trim();
+        if (name.isEmpty()) return;
+        if (memberIds.isEmpty()) {
+            Toast.makeText(this, R.string.contacts_select_next, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        chatViewModel.createGroupChat(name, selectedAvatarUri, memberIds);
+    }
+
+    private void observeViewModel() {
+        chatViewModel.getActiveChatState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.LOADING) {
+                btnCreate.setEnabled(false);
+                btnCreate.setAlpha(0.5f);
+            } else if (state.getStatus() == AuthState.Status.SUCCESS && state.getData() != null) {
+                Chat groupChat = state.getData();
+                Intent intent = new Intent(this, ChatActivity.class);
+                intent.putExtra(ChatActivity.EXTRA_CHAT_ID, groupChat.getChatId());
+                intent.putExtra(ChatActivity.EXTRA_IS_GROUP, true);
+                intent.putExtra(ChatActivity.EXTRA_GROUP_NAME, groupChat.getName());
+                startActivity(intent);
+                setResult(RESULT_OK);
+                finish();
+            } else if (state.getStatus() == AuthState.Status.ERROR) {
+                bindName();
+                if (!TextUtils.isEmpty(state.getErrorMessage())) {
+                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
     }
 
     private void bindMembers() {
         members.clear();
-        // "you" luôn đứng đầu. Initials mẫu "AM"; bước logic lấy từ user hiện tại.
-        members.add(new GroupMembersAdapter.Item(getString(R.string.create_group_you), "AM"));
+        memberIds.clear();
+
+        members.add(new GroupMembersAdapter.Item(getString(R.string.create_group_you), "ME"));
+
+        List<String> ids = getIntent().getStringArrayListExtra(EXTRA_MEMBER_IDS);
+        if (ids != null) {
+            memberIds.addAll(ids);
+        }
 
         List<String> names = getIntent().getStringArrayListExtra(EXTRA_MEMBER_NAMES);
-        if (names == null || names.isEmpty()) {
-            names = Arrays.asList("Minh Anh", "Linh Trần"); // mẫu khi chạy trực tiếp
-        }
-        for (String n : names) {
-            members.add(new GroupMembersAdapter.Item(n, FriendRequestsAdapter.initialsOf(n)));
+        if (names != null) {
+            for (String n : names) {
+                members.add(new GroupMembersAdapter.Item(n, FriendRequestsAdapter.initialsOf(n)));
+            }
         }
 
         RecyclerView rv = findViewById(R.id.rvGroupMembers);
         rv.setLayoutManager(new GridLayoutManager(this, 3));
-        rv.setAdapter(new GroupMembersAdapter(members));
+        membersAdapter = new GroupMembersAdapter(members);
+        rv.setAdapter(membersAdapter);
 
         ((TextView) findViewById(R.id.tvGroupPeopleCount)).setText(
                 getResources().getQuantityString(R.plurals.create_group_people_count,
