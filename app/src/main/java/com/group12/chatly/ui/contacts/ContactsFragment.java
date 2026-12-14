@@ -103,7 +103,7 @@ public class ContactsFragment extends Fragment
         btnAddFriend.setOnClickListener(openAddFriend);
         view.findViewById(R.id.btnEmptyInvite).setOnClickListener(v -> inviteFriends());
 
-        // Ẩn các banner chưa có nguồn dữ liệu thật (Requests)
+        // Banner và tab lời mời kết bạn: lắng nghe realtime từ ContactViewModel
         View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
         if (layoutRequestsBanner != null) {
             layoutRequestsBanner.setVisibility(View.GONE);
@@ -122,20 +122,65 @@ public class ContactsFragment extends Fragment
 
         contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
         observeFriends();
+        observeRequestsBanner(view);
         selectFilter(selectedFilter);
     }
 
     @Override
     public void onStart() {
         super.onStart();
-        // Realtime listener của TV1: chỉ lấy bạn bè đã accepted
+        // Realtime listener của TV1: chỉ lấy bạn bè đã accepted + lời mời pending
         contactViewModel.startListeningToFriends();
+        contactViewModel.startListeningToFriendRequests();
     }
 
     @Override
     public void onStop() {
         super.onStop();
         contactViewModel.stopListening();
+        contactViewModel.stopFriendRequestsListeners();
+    }
+
+    private void observeRequestsBanner(@NonNull View root) {
+        View layoutRequestsBanner = root.findViewById(R.id.layoutRequestsBanner);
+        TextView tvRequestsBadge = root.findViewById(R.id.tvContactsRequestsBadge);
+        View layoutFilterRequests = root.findViewById(R.id.layoutContactsFilterRequests);
+        TextView tvRequestsTitle = root.findViewById(R.id.tvRequestsTitle);
+        TextView tvRequestsSubtitle = root.findViewById(R.id.tvRequestsSubtitle);
+
+        contactViewModel.getReceivedRequestDetailsState().observe(getViewLifecycleOwner(), state -> {
+            if (state == null || state.getStatus() != AuthState.Status.SUCCESS) return;
+            List<ContactViewModel.FriendRequestDetail> list = state.getData();
+            int count = list != null ? list.size() : 0;
+            boolean hasRequests = count > 0;
+
+            if (layoutRequestsBanner != null) {
+                layoutRequestsBanner.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+            }
+            if (tvRequestsBadge != null) {
+                tvRequestsBadge.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+                tvRequestsBadge.setText(String.valueOf(count));
+            }
+            if (layoutFilterRequests != null) {
+                layoutFilterRequests.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+            }
+            if (hasRequests && tvRequestsTitle != null) {
+                tvRequestsTitle.setText(getString(R.string.contacts_requests_title, count));
+            }
+            if (hasRequests && tvRequestsSubtitle != null) {
+                StringBuilder namesBuilder = new StringBuilder();
+                int limit = Math.min(list.size(), 3);
+                for (int i = 0; i < limit; i++) {
+                    String name = list.get(i).user.getDisplayName();
+                    if (TextUtils.isEmpty(name)) continue;
+                    String firstName = name.trim().split("\\s+")[0];
+                    if (namesBuilder.length() > 0) namesBuilder.append(", ");
+                    namesBuilder.append(firstName);
+                }
+                tvRequestsSubtitle.setText(getString(R.string.contacts_requests_subtitle,
+                        namesBuilder.length() > 0 ? namesBuilder.toString() : "..."));
+            }
+        });
     }
 
     private void observeFriends() {

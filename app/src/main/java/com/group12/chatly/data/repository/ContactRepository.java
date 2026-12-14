@@ -353,6 +353,74 @@ public class ContactRepository {
     }
 
     /**
+     * Gets pending friend requests sent by current user.
+     */
+    public void getPendingSentRequests(@NonNull String currentUserId, @NonNull AuthCallback<List<Friendship>> callback) {
+        firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("requesterId", currentUserId)
+                .get()
+                .addOnSuccessListener(querySnapshot -> {
+                    List<Friendship> list = new ArrayList<>();
+                    for (DocumentSnapshot doc : querySnapshot.getDocuments()) {
+                        Friendship f = doc.toObject(Friendship.class);
+                        if (f != null && Friendship.STATUS_PENDING.equals(f.getStatus())) list.add(f);
+                    }
+                    callback.onSuccess(list);
+                })
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to load sent requests."));
+    }
+
+    /**
+     * Realtime listener for pending friend requests received by current user.
+     */
+    public ListenerRegistration listenPendingReceivedRequests(@NonNull String currentUserId,
+                                                            @NonNull AuthCallback<List<Friendship>> callback) {
+        return firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("receiverId", currentUserId)
+                .addSnapshotListener((value, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    List<Friendship> list = new ArrayList<>();
+                    if (value != null) {
+                        for (DocumentSnapshot doc : value.getDocuments()) {
+                            Friendship f = doc.toObject(Friendship.class);
+                            if (f != null && Friendship.STATUS_PENDING.equals(f.getStatus())) {
+                                list.add(f);
+                            }
+                        }
+                    }
+                    callback.onSuccess(list);
+                });
+    }
+
+    /**
+     * Realtime listener for pending friend requests sent by current user.
+     */
+    public ListenerRegistration listenPendingSentRequests(@NonNull String currentUserId,
+                                                        @NonNull AuthCallback<List<Friendship>> callback) {
+        return firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("requesterId", currentUserId)
+                .addSnapshotListener((value, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    List<Friendship> list = new ArrayList<>();
+                    if (value != null) {
+                        for (DocumentSnapshot doc : value.getDocuments()) {
+                            Friendship f = doc.toObject(Friendship.class);
+                            if (f != null && Friendship.STATUS_PENDING.equals(f.getStatus())) {
+                                list.add(f);
+                            }
+                        }
+                    }
+                    callback.onSuccess(list);
+                });
+    }
+
+    /**
      * Realtime listener for accepted friendships where current user is requester.
      */
     public ListenerRegistration listenAcceptedAsRequester(@NonNull String currentUserId,

@@ -2,29 +2,29 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.viewmodel.AuthState;
+import com.group12.chatly.viewmodel.ContactViewModel;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class FriendRequestsActivity extends AppCompatActivity {
 
-    // TODO: bỏ khi làm logic. true = xem frame rỗng, false = xem frame có 3 lời mời.
-    private static final boolean PREVIEW_EMPTY = true;
-    // TODO: bỏ khi làm logic. true = tab sent không có lời mời nào.
-    private static final boolean PREVIEW_SENT_EMPTY = true;
-
+    private ContactViewModel contactViewModel;
     private TextView tvTabReceived, tvTabSent, tvSubtitle, tvSentFooter, tvTagline;
     private View layoutEmpty, layoutSentEmpty;
     private RecyclerView rvReceived;
@@ -33,11 +33,14 @@ public class FriendRequestsActivity extends AppCompatActivity {
     private FriendRequestsSentAdapter sentAdapter;
     private final List<FriendRequestsAdapter.Item> items = new ArrayList<>();
     private final List<FriendRequestsAdapter.Item> sentItems = new ArrayList<>();
+    private boolean currentTabReceived = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_friend_requests);
+
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
 
         tvTagline = findViewById(R.id.tvFriendRequestsTagline);
         tvTabReceived = findViewById(R.id.tvTabReceived);
@@ -57,10 +60,14 @@ public class FriendRequestsActivity extends AppCompatActivity {
         rvReceived.setLayoutManager(new LinearLayoutManager(this));
         adapter = new FriendRequestsAdapter(items, new FriendRequestsAdapter.Listener() {
             @Override public void onAccept(FriendRequestsAdapter.Item item, int position) {
-                // TODO: nối ContactViewModel.acceptFriendRequest(...) ở bước logic
+                if (!TextUtils.isEmpty(item.friendshipId)) {
+                    contactViewModel.acceptFriendRequest(item.friendshipId);
+                }
             }
             @Override public void onDecline(FriendRequestsAdapter.Item item, int position) {
-                // TODO: từ chối lời mời ở bước logic
+                if (!TextUtils.isEmpty(item.friendshipId)) {
+                    contactViewModel.removeFriendship(item.friendshipId);
+                }
             }
         });
         rvReceived.setAdapter(adapter);
@@ -68,7 +75,9 @@ public class FriendRequestsActivity extends AppCompatActivity {
         RecyclerView rvSent = findViewById(R.id.rvFriendRequestsSent);
         rvSent.setLayoutManager(new LinearLayoutManager(this));
         sentAdapter = new FriendRequestsSentAdapter(sentItems, (item, position) -> {
-            // TODO: nối ContactViewModel.cancelFriendRequest(...) ở bước logic
+            if (!TextUtils.isEmpty(item.friendshipId)) {
+                contactViewModel.removeFriendship(item.friendshipId);
+            }
         });
         rvSent.setAdapter(sentAdapter);
 
@@ -77,32 +86,84 @@ public class FriendRequestsActivity extends AppCompatActivity {
         tvTabSent.setOnClickListener(v -> selectTab(false));
 
         setupInsets();
-        showPreview();
+        observeViewModel();
+        selectTab(true);
     }
 
-    /** Dữ liệu mẫu để so giao diện với Figma. Thay bằng dữ liệu thật ở bước logic. */
-    private void showPreview() {
-        items.clear();
-        if (!PREVIEW_EMPTY) {
-            items.addAll(Arrays.asList(
-                    new FriendRequestsAdapter.Item("Mai Phạm"),
-                    new FriendRequestsAdapter.Item("Bảo Nguyễn"),
-                    new FriendRequestsAdapter.Item("Hân Lê")));
-        }
-        adapter.notifyDataSetChanged();
+    @Override
+    protected void onStart() {
+        super.onStart();
+        contactViewModel.startListeningToFriendRequests();
+    }
 
-        sentItems.clear();
-        if (!PREVIEW_SENT_EMPTY) {
-            sentItems.add(new FriendRequestsAdapter.Item("An Võ"));
-        }
-        sentAdapter.notifyDataSetChanged();
-        tvSentFooter.setText(getResources().getQuantityString(
-                R.plurals.friend_requests_sent_footer, sentItems.size(), sentItems.size()));
+    @Override
+    protected void onStop() {
+        super.onStop();
+        contactViewModel.stopFriendRequestsListeners();
+    }
 
-        selectTab(!PREVIEW_SENT_EMPTY || !PREVIEW_EMPTY);
+    private void observeViewModel() {
+        contactViewModel.getReceivedRequestDetailsState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS) {
+                items.clear();
+                List<ContactViewModel.FriendRequestDetail> list = state.getData();
+                if (list != null) {
+                    for (ContactViewModel.FriendRequestDetail detail : list) {
+                        String name = !TextUtils.isEmpty(detail.user.getDisplayName())
+                                ? detail.user.getDisplayName()
+                                : getString(R.string.chats_unknown_user);
+                        items.add(new FriendRequestsAdapter.Item(
+                                detail.user.getUserId(),
+                                detail.friendship.getFriendshipId(),
+                                name));
+                    }
+                }
+                adapter.notifyDataSetChanged();
+                selectTab(currentTabReceived);
+            } else if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        contactViewModel.getSentRequestDetailsState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.SUCCESS) {
+                sentItems.clear();
+                List<ContactViewModel.FriendRequestDetail> list = state.getData();
+                if (list != null) {
+                    for (ContactViewModel.FriendRequestDetail detail : list) {
+                        String name = !TextUtils.isEmpty(detail.user.getDisplayName())
+                                ? detail.user.getDisplayName()
+                                : getString(R.string.chats_unknown_user);
+                        sentItems.add(new FriendRequestsAdapter.Item(
+                                detail.user.getUserId(),
+                                detail.friendship.getFriendshipId(),
+                                name));
+                    }
+                }
+                sentAdapter.notifyDataSetChanged();
+                tvSentFooter.setText(getResources().getQuantityString(
+                        R.plurals.friend_requests_sent_footer, sentItems.size(), sentItems.size()));
+                selectTab(currentTabReceived);
+            } else if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        contactViewModel.getActionState().observe(this, state -> {
+            if (state == null) return;
+            if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                contactViewModel.resetActionState();
+            } else if (state.getStatus() == AuthState.Status.SUCCESS) {
+                contactViewModel.resetActionState();
+            }
+        });
     }
 
     private void selectTab(boolean received) {
+        currentTabReceived = received;
         boolean receivedEmpty = items.isEmpty();
         boolean sentEmpty = sentItems.isEmpty();
         boolean showReceivedEmpty = received && receivedEmpty;

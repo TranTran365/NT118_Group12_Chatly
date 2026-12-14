@@ -13,8 +13,10 @@ import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ContactRepository;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -22,12 +24,24 @@ import java.util.Set;
  */
 public class ContactViewModel extends ViewModel {
 
+    public static class FriendRequestDetail {
+        public final Friendship friendship;
+        public final User user;
+
+        public FriendRequestDetail(@NonNull Friendship friendship, @NonNull User user) {
+            this.friendship = friendship;
+            this.user = user;
+        }
+    }
+
     private final ContactRepository contactRepository;
     private final AuthRepository authRepository;
 
     private final MutableLiveData<AuthState<List<User>>> searchResultState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<List<User>>> friendsListState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<List<Friendship>>> pendingRequestsState = new MutableLiveData<>(AuthState.idle());
+    private final MutableLiveData<AuthState<List<FriendRequestDetail>>> receivedRequestDetailsState = new MutableLiveData<>(AuthState.idle());
+    private final MutableLiveData<AuthState<List<FriendRequestDetail>>> sentRequestDetailsState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<List<User>>> blockedUsersState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<Friendship>> sendRequestState = new MutableLiveData<>(AuthState.idle());
     private final MutableLiveData<AuthState<Void>> actionState = new MutableLiveData<>(AuthState.idle());
@@ -35,6 +49,8 @@ public class ContactViewModel extends ViewModel {
     private ListenerRegistration requesterListener;
     private ListenerRegistration receiverListener;
     private ListenerRegistration blockedListener;
+    private ListenerRegistration pendingReceivedListener;
+    private ListenerRegistration pendingSentListener;
     private final List<Friendship> cachedRequesterFriendships = new ArrayList<>();
     private final List<Friendship> cachedReceiverFriendships = new ArrayList<>();
 
@@ -59,6 +75,14 @@ public class ContactViewModel extends ViewModel {
 
     public LiveData<AuthState<List<Friendship>>> getPendingRequestsState() {
         return pendingRequestsState;
+    }
+
+    public LiveData<AuthState<List<FriendRequestDetail>>> getReceivedRequestDetailsState() {
+        return receivedRequestDetailsState;
+    }
+
+    public LiveData<AuthState<List<FriendRequestDetail>>> getSentRequestDetailsState() {
+        return sentRequestDetailsState;
     }
 
     public LiveData<AuthState<Friendship>> getSendRequestState() {
@@ -361,6 +385,100 @@ public class ContactViewModel extends ViewModel {
         }
     }
 
+    public void startListeningToFriendRequests() {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) return;
+
+        stopFriendRequestsListeners();
+        receivedRequestDetailsState.setValue(AuthState.loading());
+        sentRequestDetailsState.setValue(AuthState.loading());
+
+        pendingReceivedListener = contactRepository.listenPendingReceivedRequests(currentUid, new AuthCallback<List<Friendship>>() {
+            @Override
+            public void onSuccess(List<Friendship> result) {
+                pendingRequestsState.setValue(AuthState.success(result));
+                resolveRequestDetails(result, true, receivedRequestDetailsState);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                pendingRequestsState.setValue(AuthState.error(errorMessage));
+                receivedRequestDetailsState.setValue(AuthState.error(errorMessage));
+            }
+        });
+
+        pendingSentListener = contactRepository.listenPendingSentRequests(currentUid, new AuthCallback<List<Friendship>>() {
+            @Override
+            public void onSuccess(List<Friendship> result) {
+                resolveRequestDetails(result, false, sentRequestDetailsState);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                sentRequestDetailsState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    private void resolveRequestDetails(@NonNull List<Friendship> friendships,
+                                       boolean isReceived,
+                                       @NonNull MutableLiveData<AuthState<List<FriendRequestDetail>>> targetState) {
+        if (friendships.isEmpty()) {
+            targetState.setValue(AuthState.success(new ArrayList<>()));
+            return;
+        }
+
+        Set<String> userIds = new HashSet<>();
+        for (Friendship f : friendships) {
+            String peerId = isReceived ? f.getRequesterId() : f.getReceiverId();
+            if (peerId != null && !peerId.isEmpty()) {
+                userIds.add(peerId);
+            }
+        }
+
+        if (userIds.isEmpty()) {
+            targetState.setValue(AuthState.success(new ArrayList<>()));
+            return;
+        }
+
+        contactRepository.getUsersByIds(new ArrayList<>(userIds), new AuthCallback<List<User>>() {
+            @Override
+            public void onSuccess(List<User> users) {
+                Map<String, User> userMap = new HashMap<>();
+                for (User u : users) {
+                    if (u != null && u.getUserId() != null) {
+                        userMap.put(u.getUserId(), u);
+                    }
+                }
+                List<FriendRequestDetail> details = new ArrayList<>();
+                for (Friendship f : friendships) {
+                    String peerId = isReceived ? f.getRequesterId() : f.getReceiverId();
+                    User u = peerId != null ? userMap.get(peerId) : null;
+                    if (u != null) {
+                        details.add(new FriendRequestDetail(f, u));
+                    }
+                }
+                targetState.setValue(AuthState.success(details));
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                targetState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    public void stopFriendRequestsListeners() {
+        if (pendingReceivedListener != null) {
+            pendingReceivedListener.remove();
+            pendingReceivedListener = null;
+        }
+        if (pendingSentListener != null) {
+            pendingSentListener.remove();
+            pendingSentListener = null;
+        }
+    }
+
     public void stopListening() {
         if (requesterListener != null) {
             requesterListener.remove();
@@ -377,6 +495,7 @@ public class ContactViewModel extends ViewModel {
         super.onCleared();
         stopListening();
         stopBlockedListener();
+        stopFriendRequestsListeners();
     }
 }
 

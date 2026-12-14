@@ -125,5 +125,33 @@ public class ContactRepositoryUnitTest {
         assertFalse(succeeded.get());
         assertEquals("You do not have permission to unblock this user.", error.get());
     }
+
+    @Test
+    public void testSendFriendRequestRejectedWhenBlocked() {
+        when(mockDocRef.get()).thenReturn(mockGetTask);
+        when(mockGetTask.addOnSuccessListener(any())).thenReturn(mockGetTask);
+        when(mockGetTask.addOnFailureListener(any())).thenReturn(mockGetTask);
+
+        DocumentSnapshot mockSnapshot = mock(DocumentSnapshot.class);
+        Friendship blocked = new Friendship("alice_bob", "alice", "bob", Friendship.STATUS_BLOCKED);
+        blocked.setBlockedBy("alice");
+        when(mockSnapshot.exists()).thenReturn(true);
+        when(mockSnapshot.toObject(Friendship.class)).thenReturn(blocked);
+
+        AtomicBoolean succeeded = new AtomicBoolean(false);
+        AtomicReference<String> error = new AtomicReference<>();
+        contactRepository.sendFriendRequest("alice", "bob", new AuthCallback<Friendship>() {
+            @Override public void onSuccess(Friendship result) { succeeded.set(true); }
+            @Override public void onFailure(String errorMessage) { error.set(errorMessage); }
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<OnSuccessListener<DocumentSnapshot>> getSuccess = ArgumentCaptor.forClass(OnSuccessListener.class);
+        verify(mockGetTask).addOnSuccessListener(getSuccess.capture());
+        getSuccess.getValue().onSuccess(mockSnapshot);
+
+        assertFalse(succeeded.get());
+        assertEquals("Cannot send friend request to this user.", error.get());
+    }
 }
 
