@@ -7,6 +7,7 @@ import androidx.annotation.Nullable;
 
 import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
@@ -119,6 +120,47 @@ public class CallRepository {
                 })
                 .addOnFailureListener(e -> {
                     if (callback != null) callback.onFailure(e.getMessage());
+                });
+    }
+
+    /**
+     * Marks a call room as ENDED and records duration in seconds.
+     */
+    public void endCall(@NonNull String callRoomId, long durationSeconds, @Nullable AuthCallback<Void> callback) {
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("callStatus", STATUS_ENDED);
+        updates.put("durationSeconds", Math.max(0L, durationSeconds));
+        updates.put("endedAt", Timestamp.now());
+        updates.put("updatedAt", Timestamp.now());
+
+        firestore.collection(COLLECTION_CALL_ROOMS)
+                .document(callRoomId)
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    if (callback != null) callback.onSuccess(null);
+                })
+                .addOnFailureListener(e -> {
+                    if (callback != null) callback.onFailure(e != null ? e.getMessage() : "Failed to end call.");
+                });
+    }
+
+    /**
+     * Listens in real time to callStatus changes on a call_rooms document.
+     */
+    public ListenerRegistration listenCallStatus(@NonNull String callRoomId, @NonNull AuthCallback<String> callback) {
+        return firestore.collection(COLLECTION_CALL_ROOMS)
+                .document(callRoomId)
+                .addSnapshotListener((snapshot, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    if (snapshot != null && snapshot.exists()) {
+                        String status = snapshot.getString("callStatus");
+                        if (status != null) {
+                            callback.onSuccess(status);
+                        }
+                    }
                 });
     }
 }

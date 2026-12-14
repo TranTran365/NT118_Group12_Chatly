@@ -6,10 +6,15 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.CallRepository;
 
 public class OutgoingVideoCallActivity extends AppCompatActivity {
+
+    private ListenerRegistration callRoomListener;
+    private String callRoomId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -19,6 +24,7 @@ public class OutgoingVideoCallActivity extends AppCompatActivity {
         TextView chip = findViewById(R.id.tvCallingChip);
         chip.setText("calling...");
 
+        callRoomId = getIntent().getStringExtra(CallControlHelper.EXTRA_CALL_ROOM_ID);
         String calleeId = getIntent().getStringExtra("callee_id");
         String calleeNameHint = getIntent().getStringExtra("callee_name");
 
@@ -40,20 +46,27 @@ public class OutgoingVideoCallActivity extends AppCompatActivity {
 
         findViewById(R.id.btnMute).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: mute mic thật
+            CallControlHelper.setMicrophoneMute(this, v.isSelected());
         });
         findViewById(R.id.btnFlip).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: đổi camera trước/sau thật
         });
         findViewById(R.id.btnCameraOff).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: tắt/bật camera thật
         });
 
         findViewById(R.id.btnCancel).setOnClickListener(v -> {
-            // TODO: cập nhật call_rooms sang ENDED/REJECTED
+            CallControlHelper.updateCallStatus(callRoomId, CallRepository.STATUS_ENDED);
             finish();
         });
+
+        callRoomListener = CallControlHelper.observeCallRoom(
+                this, callRoomId, true, true, calleeId, calleeNameHint);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (callRoomListener != null) callRoomListener.remove();
     }
 }

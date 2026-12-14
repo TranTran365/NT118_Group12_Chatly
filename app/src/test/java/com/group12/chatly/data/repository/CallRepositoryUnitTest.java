@@ -15,7 +15,10 @@ import com.google.android.gms.tasks.OnSuccessListener;
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.firestore.CollectionReference;
 import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.EventListener;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.multimedia.call.ZegoConfig;
 
 import org.junit.Before;
@@ -25,6 +28,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -132,5 +136,52 @@ public class CallRepositoryUnitTest {
         successCaptor.getValue().onSuccess(null);
 
         assertTrue(success.get());
+    }
+
+    @Test
+    public void testEndCallUpdatesStatusAndDuration() {
+        when(mockDocumentReference.update(anyMap())).thenReturn(mockVoidTask);
+        when(mockVoidTask.addOnSuccessListener(any())).thenReturn(mockVoidTask);
+        when(mockVoidTask.addOnFailureListener(any())).thenReturn(mockVoidTask);
+
+        AtomicBoolean ended = new AtomicBoolean(false);
+        callRepository.endCall("call_123", 45L, new AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) { ended.set(true); }
+            @Override public void onFailure(String errorMessage) { }
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> updateCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(mockDocumentReference).update(updateCaptor.capture());
+        assertEquals(CallRepository.STATUS_ENDED, updateCaptor.getValue().get("callStatus"));
+        assertEquals(45L, updateCaptor.getValue().get("durationSeconds"));
+
+        verify(mockVoidTask).addOnSuccessListener(successCaptor.capture());
+        successCaptor.getValue().onSuccess(null);
+
+        assertTrue(ended.get());
+    }
+
+    @Test
+    public void testListenCallStatusDeliversUpdate() {
+        ListenerRegistration mockReg = org.mockito.Mockito.mock(ListenerRegistration.class);
+        when(mockDocumentReference.addSnapshotListener(any())).thenReturn(mockReg);
+
+        AtomicReference<String> receivedStatus = new AtomicReference<>();
+        callRepository.listenCallStatus("call_123", new AuthCallback<String>() {
+            @Override public void onSuccess(String result) { receivedStatus.set(result); }
+            @Override public void onFailure(String errorMessage) { }
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<EventListener<DocumentSnapshot>> listenerCaptor = ArgumentCaptor.forClass(EventListener.class);
+        verify(mockDocumentReference).addSnapshotListener(listenerCaptor.capture());
+
+        DocumentSnapshot mockSnap = org.mockito.Mockito.mock(DocumentSnapshot.class);
+        when(mockSnap.exists()).thenReturn(true);
+        when(mockSnap.getString("callStatus")).thenReturn(CallRepository.STATUS_CONNECTED);
+        listenerCaptor.getValue().onEvent(mockSnap, null);
+
+        assertEquals(CallRepository.STATUS_CONNECTED, receivedStatus.get());
     }
 }
