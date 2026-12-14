@@ -168,4 +168,23 @@ public class ProfileViewModel extends ViewModel {
     public void uploadAvatar(android.net.Uri imageUri, AuthCallback<String> callback) {
         authRepository.uploadAvatar(imageUri, callback);
     }
+
+    public void updatePhoneNumber(@NonNull String phone, @NonNull AuthCallback<Void> callback) {
+        authRepository.updatePhoneNumber(phone, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                loadUserProfile();
+                callback.onSuccess(null);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    public void requestEmailUpdate(@NonNull String newEmail, @NonNull AuthCallback<Void> callback) {
+        authRepository.requestEmailUpdate(newEmail, callback);
+    }
 }

@@ -450,10 +450,47 @@ public class AuthRepository {
         firestore.collection(COLLECTION_USERS)
                 .document(uid)
                 .update("displayName", fullName,
+                        "displayNameLower", fullName.toLowerCase().trim(),
                         "bio", bio,
                         "phoneNumber", phone)
                 .addOnSuccessListener(aVoid -> getCurrentUserProfile(callback))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /**
+     * Updates only the user's phone number in Firestore.
+     */
+    public void updatePhoneNumber(@NonNull String phone, @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        String trimmed = phone.trim();
+        firestore.collection(COLLECTION_USERS)
+                .document(firebaseUser.getUid())
+                .update("phoneNumber", trimmed)
+                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to update phone number."));
+    }
+
+    /**
+     * Sends a verification email before updating the user's Firebase Auth email address.
+     */
+    public void requestEmailUpdate(@NonNull String newEmail, @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        String trimmed = newEmail.trim();
+        if (trimmed.isEmpty()) {
+            callback.onFailure("Email cannot be empty.");
+            return;
+        }
+        firebaseUser.verifyBeforeUpdateEmail(trimmed)
+                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to request email update."));
     }
 
     /**

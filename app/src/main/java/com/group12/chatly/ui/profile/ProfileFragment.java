@@ -147,15 +147,90 @@ public class ProfileFragment extends Fragment {
         root.findViewById(R.id.row_edit_profile).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), EditProfileActivity.class)));
 
-        root.findViewById(R.id.row_email).setOnClickListener(v -> {
-            // TODO: đổi email
-        });
-        root.findViewById(R.id.row_phone).setOnClickListener(v -> {
-            // TODO: đổi số điện thoại
-        });
+        root.findViewById(R.id.row_email).setOnClickListener(v -> showUpdateEmailDialog());
+        root.findViewById(R.id.row_phone).setOnClickListener(v -> showUpdatePhoneDialog());
         root.findViewById(R.id.row_privacy).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), PrivacySecurityActivity.class)));
         root.findViewById(R.id.row_logout).setOnClickListener(v -> showLogoutDialog());
+    }
+
+    private void showUpdateEmailDialog() {
+        User current = profileViewModel.getUserProfileState().getValue() != null
+                ? profileViewModel.getUserProfileState().getValue().getData() : null;
+        String initial = current != null && current.getEmail() != null ? current.getEmail() : "";
+        int inputType = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+
+        showEditFieldDialog(R.string.profile_email, inputType, initial, newEmail -> {
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(newEmail).matches()) {
+                Toast.makeText(requireContext(), R.string.register_error_email, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            profileViewModel.requestEmailUpdate(newEmail, new AuthCallback<Void>() {
+                @Override
+                public void onSuccess(Void result) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), R.string.verify_email_sent, Toast.LENGTH_LONG).show();
+                    }
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        });
+    }
+
+    private void showUpdatePhoneDialog() {
+        User current = profileViewModel.getUserProfileState().getValue() != null
+                ? profileViewModel.getUserProfileState().getValue().getData() : null;
+        String initial = current != null && current.getPhoneNumber() != null ? current.getPhoneNumber() : "";
+
+        showEditFieldDialog(R.string.profile_phone, android.text.InputType.TYPE_CLASS_PHONE, initial, newPhone -> {
+            if (!newPhone.isEmpty() && !android.util.Patterns.PHONE.matcher(newPhone).matches()) {
+                Toast.makeText(requireContext(), R.string.edit_error_phone, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            profileViewModel.updatePhoneNumber(newPhone, new AuthCallback<Void>() {
+                @Override
+                public void onSuccess(Void result) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), R.string.profile_phone, Toast.LENGTH_SHORT).show();
+                    }
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        });
+    }
+
+    private void showEditFieldDialog(int titleRes,
+                                     int inputType,
+                                     String initialValue,
+                                     java.util.function.Consumer<String> onConfirm) {
+        if (getContext() == null) return;
+        android.widget.EditText input = new android.widget.EditText(requireContext());
+        input.setInputType(inputType);
+        input.setText(initialValue);
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout container = new android.widget.FrameLayout(requireContext());
+        container.setPadding(pad, pad / 2, pad, 0);
+        container.addView(input);
+
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(titleRes)
+                .setView(container)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> onConfirm.accept(input.getText().toString().trim()))
+                .show();
     }
 
     private void showChangePhotoSheet() {

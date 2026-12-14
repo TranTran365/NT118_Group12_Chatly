@@ -134,4 +134,36 @@ public class AuthRepositoryUnitTest {
 
         assertTrue(failureCalled[0]);
     }
+
+    @Test
+    public void testUpdatePhoneNumber_whenNotLoggedIn_callsOnFailure() {
+        when(mockAuth.getCurrentUser()).thenReturn(null);
+
+        final boolean[] failureCalled = {false};
+        authRepository.updatePhoneNumber("+84912345678", new AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) { }
+            @Override public void onFailure(String errorMessage) {
+                failureCalled[0] = true;
+                assertEquals("No user is currently authenticated.", errorMessage);
+            }
+        });
+
+        assertTrue(failureCalled[0]);
+    }
+
+    @Test
+    public void testRequestEmailUpdate_whenEmptyEmail_callsOnFailure() {
+        when(mockAuth.getCurrentUser()).thenReturn(mockUser);
+
+        final boolean[] failureCalled = {false};
+        authRepository.requestEmailUpdate("  ", new AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) { }
+            @Override public void onFailure(String errorMessage) {
+                failureCalled[0] = true;
+                assertEquals("Email cannot be empty.", errorMessage);
+            }
+        });
+
+        assertTrue(failureCalled[0]);
+    }
 }
