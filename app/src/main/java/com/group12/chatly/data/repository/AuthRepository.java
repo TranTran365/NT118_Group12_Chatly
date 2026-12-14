@@ -346,7 +346,10 @@ public class AuthRepository {
         }
 
         java.util.Map<String, Object> updates = new java.util.HashMap<>();
-        if (displayName != null) updates.put("displayName", displayName);
+        if (displayName != null) {
+            updates.put("displayName", displayName);
+            updates.put("displayNameLower", displayName.toLowerCase().trim());
+        }
         if (bio != null) updates.put("bio", bio);
         if (avatarUrl != null) updates.put("avatarUrl", avatarUrl);
 

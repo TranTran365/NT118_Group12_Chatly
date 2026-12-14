@@ -53,7 +53,7 @@ public class ContactRepository {
     }
 
     /**
-     * Searches users by email, phone, or display name prefix.
+     * Searches users by email or display name prefix (case-insensitive with fallback to legacy fields).
      */
     public void searchUsers(@NonNull String query,
                             @Nullable String currentUserId,
@@ -98,10 +98,13 @@ public class ContactRepository {
     private void searchByEmailOrName(@NonNull String sanitizedQuery,
                                      @Nullable String currentUserId,
                                      @NonNull AuthCallback<List<User>> callback) {
+        final String lowerQuery = sanitizedQuery.toLowerCase();
+
+        // 1. Tìm theo emailLower (case-insensitive)
         firestore.collection(COLLECTION_USERS)
-                .orderBy("email")
-                .startAt(sanitizedQuery)
-                .endAt(sanitizedQuery + "\uf8ff")
+                .orderBy("emailLower")
+                .startAt(lowerQuery)
+                .endAt(lowerQuery + "\uf8ff")
                 .limit(20)
                 .get()
                 .addOnSuccessListener(querySnapshot -> {
@@ -118,11 +121,11 @@ public class ContactRepository {
                         return;
                     }
 
-                    // Fallback to searching by displayName
+                    // 2. Tìm theo displayNameLower (case-insensitive)
                     firestore.collection(COLLECTION_USERS)
-                            .orderBy("displayName")
-                            .startAt(sanitizedQuery)
-                            .endAt(sanitizedQuery + "\uf8ff")
+                            .orderBy("displayNameLower")
+                            .startAt(lowerQuery)
+                            .endAt(lowerQuery + "\uf8ff")
                             .limit(20)
                             .get()
                             .addOnSuccessListener(nameSnapshot -> {
@@ -139,31 +142,76 @@ public class ContactRepository {
                                     return;
                                 }
 
-                                // Final fallback: fetch recent users and check phone/digits fallback
+                                // 3. Fallback sang trường legacy 'email'
                                 firestore.collection(COLLECTION_USERS)
-                                        .limit(50)
+                                        .orderBy("email")
+                                        .startAt(sanitizedQuery)
+                                        .endAt(sanitizedQuery + "\uf8ff")
+                                        .limit(20)
                                         .get()
-                                        .addOnSuccessListener(allSnapshot -> {
-                                            List<User> fallbackResults = new ArrayList<>();
-                                            String targetDigits = sanitizedQuery.replaceAll("\\D", "");
-                                            for (DocumentSnapshot doc : allSnapshot.getDocuments()) {
+                                        .addOnSuccessListener(legacyEmailSnapshot -> {
+                                            List<User> legacyEmailResults = new ArrayList<>();
+                                            for (DocumentSnapshot doc : legacyEmailSnapshot.getDocuments()) {
                                                 User user = doc.toObject(User.class);
                                                 if (user != null && (currentUserId == null || !user.getUserId().equals(currentUserId))) {
-                                                    if (!targetDigits.isEmpty() && user.getPhoneNumber() != null) {
-                                                        String uDigits = user.getPhoneNumber().replaceAll("\\D", "");
-                                                        if (uDigits.contains(targetDigits) || targetDigits.contains(uDigits)) {
-                                                            fallbackResults.add(user);
-                                                        }
-                                                    }
+                                                    legacyEmailResults.add(user);
                                                 }
                                             }
-                                            callback.onSuccess(fallbackResults);
+
+                                            if (!legacyEmailResults.isEmpty()) {
+                                                callback.onSuccess(legacyEmailResults);
+                                                return;
+                                            }
+
+                                            // 4. Fallback sang trường legacy 'displayName'
+                                            firestore.collection(COLLECTION_USERS)
+                                                    .orderBy("displayName")
+                                                    .startAt(sanitizedQuery)
+                                                    .endAt(sanitizedQuery + "\uf8ff")
+                                                    .limit(20)
+                                                    .get()
+                                                    .addOnSuccessListener(legacyNameSnapshot -> {
+                                                        List<User> legacyNameResults = new ArrayList<>();
+                                                        for (DocumentSnapshot doc : legacyNameSnapshot.getDocuments()) {
+                                                            User user = doc.toObject(User.class);
+                                                            if (user != null && (currentUserId == null || !user.getUserId().equals(currentUserId))) {
+                                                                legacyNameResults.add(user);
+                                                            }
+                                                        }
+                                                        if (!legacyNameResults.isEmpty()) {
+                                                            callback.onSuccess(legacyNameResults);
+                                                            return;
+                                                        }
+
+                                                        // 5. Final fallback: fetch recent users and check phone/digits fallback
+                                                        firestore.collection(COLLECTION_USERS)
+                                                                .limit(50)
+                                                                .get()
+                                                                .addOnSuccessListener(allSnapshot -> {
+                                                                    List<User> fallbackResults = new ArrayList<>();
+                                                                    String targetDigits = sanitizedQuery.replaceAll("\\D", "");
+                                                                    for (DocumentSnapshot doc : allSnapshot.getDocuments()) {
+                                                                        User user = doc.toObject(User.class);
+                                                                        if (user != null && (currentUserId == null || !user.getUserId().equals(currentUserId))) {
+                                                                            if (!targetDigits.isEmpty() && user.getPhoneNumber() != null) {
+                                                                                String uDigits = user.getPhoneNumber().replaceAll("\\D", "");
+                                                                                if (uDigits.contains(targetDigits) || targetDigits.contains(uDigits)) {
+                                                                                    fallbackResults.add(user);
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    callback.onSuccess(fallbackResults);
+                                                                })
+                                                                .addOnFailureListener(e -> callback.onSuccess(Collections.emptyList()));
+                                                    })
+                                                    .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Search failed."));
                                         })
-                                        .addOnFailureListener(e -> callback.onSuccess(Collections.emptyList()));
+                                        .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Search failed."));
                             })
-                            .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+                            .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Search failed."));
                 })
-                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Search failed."));
     }
 
     /**

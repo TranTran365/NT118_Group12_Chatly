@@ -1,7 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.services) apply false
 }
+
+val localProperties = Properties()
+val localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.inputStream().use { localProperties.load(it) }
+}
+
+val zegoAppId = localProperties.getProperty("ZEGO_APP_ID")?.toLongOrNull() ?: 1234567890L
+val zegoAppSign = localProperties.getProperty("ZEGO_APP_SIGN") ?: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
@@ -15,6 +26,10 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.group12.chatly"
         minSdk = 26
@@ -23,6 +38,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("long", "ZEGO_APP_ID", "${zegoAppId}L")
+        buildConfigField("String", "ZEGO_APP_SIGN", "\"$zegoAppSign\"")
     }
 
     buildTypes {

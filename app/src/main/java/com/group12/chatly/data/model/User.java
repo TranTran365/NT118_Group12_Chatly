@@ -11,7 +11,9 @@ public class User implements Serializable {
 
     private String userId;
     private String displayName;
+    private String displayNameLower;
     private String email;
+    private String emailLower;
     private String phoneNumber;
     private String avatarUrl;
     private String bio;
@@ -28,8 +30,8 @@ public class User implements Serializable {
 
     public User(String userId, String displayName, String email) {
         this.userId = userId;
-        this.displayName = displayName;
-        this.email = email;
+        setDisplayName(displayName);
+        setEmail(email);
         this.phoneNumber = "";
         this.avatarUrl = "";
         this.bio = "Hey there! I am using Chatly.";
@@ -53,6 +55,18 @@ public class User implements Serializable {
 
     public void setDisplayName(String displayName) {
         this.displayName = displayName;
+        this.displayNameLower = displayName != null ? displayName.toLowerCase().trim() : "";
+    }
+
+    public String getDisplayNameLower() {
+        if (displayNameLower == null && displayName != null) {
+            return displayName.toLowerCase().trim();
+        }
+        return displayNameLower != null ? displayNameLower : "";
+    }
+
+    public void setDisplayNameLower(String displayNameLower) {
+        this.displayNameLower = displayNameLower;
     }
 
     public String getEmail() {
@@ -61,6 +75,18 @@ public class User implements Serializable {
 
     public void setEmail(String email) {
         this.email = email;
+        this.emailLower = email != null ? email.toLowerCase().trim() : "";
+    }
+
+    public String getEmailLower() {
+        if (emailLower == null && email != null) {
+            return email.toLowerCase().trim();
+        }
+        return emailLower != null ? emailLower : "";
+    }
+
+    public void setEmailLower(String emailLower) {
+        this.emailLower = emailLower;
     }
 
     public String getPhoneNumber() {

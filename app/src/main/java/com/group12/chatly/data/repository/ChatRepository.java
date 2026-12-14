@@ -356,6 +356,76 @@ public class ChatRepository {
                 });
     }
 
+    public interface PaginatedMessagesCallback {
+        void onSuccess(List<Message> messages, DocumentSnapshot lastDoc);
+        void onFailure(String errorMessage);
+    }
+
+    /**
+     * Loads historical messages with pagination support for infinite scrolling.
+     * Orders descending by createdAt (latest first), starts after lastVisibleDoc, up to pageSize.
+     *
+     * @param chatId         Target chat room ID
+     * @param lastVisibleDoc DocumentSnapshot of the oldest message currently displayed (or null for first page)
+     * @param pageSize       Maximum number of historical messages to retrieve
+     * @param callback       Callback delivering the list of messages in chronological order
+     */
+    public void loadMoreMessages(@NonNull String chatId,
+                                 @Nullable DocumentSnapshot lastVisibleDoc,
+                                 int pageSize,
+                                 @NonNull AuthCallback<List<Message>> callback) {
+        loadMoreMessages(chatId, lastVisibleDoc, pageSize, new PaginatedMessagesCallback() {
+            @Override
+            public void onSuccess(List<Message> messages, DocumentSnapshot lastDoc) {
+                callback.onSuccess(messages);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    /**
+     * Loads historical messages with pagination support and delivers the new last visible DocumentSnapshot.
+     */
+    public void loadMoreMessages(@NonNull String chatId,
+                                 @Nullable DocumentSnapshot lastVisibleDoc,
+                                 int pageSize,
+                                 @NonNull PaginatedMessagesCallback callback) {
+        int limit = pageSize > 0 ? pageSize : 30;
+        Query query = firestore.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .collection(SUB_COLLECTION_MESSAGES)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit);
+
+        if (lastVisibleDoc != null) {
+            query = query.startAfter(lastVisibleDoc);
+        }
+
+        query.get()
+                .addOnSuccessListener(snapshot -> {
+                    List<Message> messages = new ArrayList<>();
+                    DocumentSnapshot newLastDoc = null;
+                    if (snapshot != null && !snapshot.isEmpty()) {
+                        List<DocumentSnapshot> docs = snapshot.getDocuments();
+                        newLastDoc = docs.get(docs.size() - 1);
+                        for (DocumentSnapshot doc : docs) {
+                            Message m = doc.toObject(Message.class, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE);
+                            if (m != null) {
+                                m.setMessageId(doc.getId());
+                                messages.add(m);
+                            }
+                        }
+                    }
+                    Collections.reverse(messages);
+                    callback.onSuccess(messages, newLastDoc);
+                })
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to load more messages."));
+    }
+
     /**
      * Realtime listener for recent chats of the current user.
      */
