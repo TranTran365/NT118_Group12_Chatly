@@ -94,8 +94,13 @@ public class LoginActivity extends AppCompatActivity {
     }
 
     private void startGoogleSignIn() {
+        String webClientId = GoogleSignInConfig.getWebClientId(this);
+        if (webClientId == null) {
+            Toast.makeText(this, R.string.google_sign_in_not_configured, Toast.LENGTH_LONG).show();
+            return;
+        }
         GetSignInWithGoogleOption googleOption =
-                new GetSignInWithGoogleOption.Builder(getString(R.string.default_web_client_id)).build();
+                new GetSignInWithGoogleOption.Builder(webClientId).build();
         GetCredentialRequest request = new GetCredentialRequest.Builder()
                 .addCredentialOption(googleOption)
                 .build();
