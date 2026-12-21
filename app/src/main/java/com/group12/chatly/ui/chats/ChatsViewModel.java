@@ -166,6 +166,10 @@ public class ChatsViewModel extends AndroidViewModel {
         boolean waiting = false;
 
         for (Chat chat : latestChats) {
+            if (Chat.TYPE_GROUP.equals(chat.getType())) {
+                result.add(toItem(chat, null, null)); // nhóm: dùng tên/ảnh của nhóm
+                continue;
+            }
             String otherId = chat.otherMemberId(myUid);
             if (otherId == null) continue;
 
@@ -238,9 +242,11 @@ public class ChatsViewModel extends AndroidViewModel {
     private ChatItem toItem(Chat chat, String otherId, User other) {
         Application app = getApplication();
 
-        String name = other.getDisplayName();
+        boolean isGroup = Chat.TYPE_GROUP.equals(chat.getType());
+        String name = isGroup ? chat.getName() : other.getDisplayName();
         if (TextUtils.isEmpty(name)) {
-            name = app.getString(R.string.chats_unknown_user);
+            name = app.getString(isGroup ? R.string.group_chat_default_name
+                    : R.string.chats_unknown_user);
         }
 
         String preview = "";
@@ -274,9 +280,10 @@ public class ChatsViewModel extends AndroidViewModel {
             time = chat.getUpdatedAt().toDate().getTime();
         }
 
-        return new ChatItem(chat.getChatId(), otherId, name, other.getAvatarUrl(),
+        return new ChatItem(chat.getChatId(), otherId, name,
+                isGroup ? chat.getAvatarUrl() : other.getAvatarUrl(),
                 preview, time, chat.unreadFor(myUid),
-                Chat.TYPE_GROUP.equals(chat.getType()),
+                isGroup,
                 typingChats.contains(chat.getChatId()));
     }
 

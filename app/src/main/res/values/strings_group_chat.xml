@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contacts_select_offline">offline</string>
+    <string name="group_chat_default_name">Group</string>
+    <string name="create_group_failed">Could not create group: %1$s</string>
+    <plurals name="group_chat_member_count">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+</resources>

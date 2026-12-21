@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="group_sender_avatar" type="id" />
+    <item name="group_sender_initials" type="id" />
+    <item name="group_sender_image" type="id" />
+    <item name="group_sender_name" type="id" />
+</resources>

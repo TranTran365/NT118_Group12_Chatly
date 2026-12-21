@@ -251,6 +251,7 @@ final class ChatMediaController {
                 sendUploadedMessage(message);
             }
             @Override public void onFailure(String error) {
+                android.util.Log.e("ChatMedia", "upload failed: " + error);
                 if (!isActive()) {
                     discardUpload(temporaryFile, persistedUri);
                     return;

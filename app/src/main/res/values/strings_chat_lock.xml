@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="privacy_locked_chats_count">
+        <item quantity="one">%d conversation protected</item>
+        <item quantity="other">%d conversations protected</item>
+    </plurals>
+    <string name="privacy_locked_chats_none">No locked chats yet</string>
+    <string name="privacy_lock_off_keep_pin">App lock off. Your PIN stays for locked chats</string>
+</resources>

@@ -285,6 +285,7 @@
                                 android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
 
                             <TextView
+                                android:id="@+id/tv_locked_chats_desc"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/privacy_locked_chats_desc"

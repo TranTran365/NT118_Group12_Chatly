@@ -396,8 +396,58 @@ public class ChatRepository {
     }
 
     /** Gửi tin trong 1 batch: ghi tin + cập nhật chats/{chatId} (participants, lastMessage, unreadCount). */
+    /** Chat nhóm có id bắt đầu bằng "group_" (xem createGroupChat). */
+    public static boolean isGroupChatId(String chatId) {
+        return chatId != null && chatId.startsWith("group_");
+    }
+
+    /**
+     * Gửi tin vào nhóm: KHÔNG ghi đè type/participants của nhóm (khác nhánh 1-1 bên dưới),
+     * tăng unreadCount cho mọi thành viên khác người gửi.
+     */
+    private void sendGroupMessage(String chatId, Message message, AuthCallback<Void> callback) {
+        String senderId = message.getSenderId();
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        DocumentReference msgRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document();
+
+        chatRef.get().addOnSuccessListener(snapshot -> {
+            Map<String, Object> lastMessage = new HashMap<>();
+            lastMessage.put("senderId", senderId);
+            lastMessage.put("text", previewOf(message));
+            lastMessage.put("type", message.getType());
+            lastMessage.put("timestamp", FieldValue.serverTimestamp());
+            lastMessage.put("readBy", Arrays.asList(senderId));
+
+            Map<String, Object> updates = new HashMap<>();
+            updates.put("lastMessage", lastMessage);
+            updates.put("updatedAt", FieldValue.serverTimestamp());
+            updates.put("unreadCount." + senderId, 0);
+            updates.put("lastReadAt." + senderId, FieldValue.serverTimestamp());
+
+            Object participants = snapshot.get("participants");
+            if (participants instanceof List) {
+                for (Object member : (List<?>) participants) {
+                    if (member instanceof String && !member.equals(senderId)) {
+                        updates.put("unreadCount." + member, FieldValue.increment(1));
+                    }
+                }
+            }
+
+            WriteBatch batch = firestore.batch();
+            batch.update(chatRef, updates);
+            batch.set(msgRef, message);
+            batch.commit()
+                    .addOnSuccessListener(unused -> callback.onSuccess(null))
+                    .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+        }).addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
     public void sendMessage(String chatId, String receiverId, Message message,
                             AuthCallback<Void> callback) {
+        if (isGroupChatId(chatId)) {
+            sendGroupMessage(chatId, message, callback);
+            return;
+        }
         String senderId = message.getSenderId();
 
         DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);

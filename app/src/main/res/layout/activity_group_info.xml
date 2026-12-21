@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootGroupInfo"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background"
+    android:orientation="vertical"
+    tools:context=".ui.contacts.GroupInfoActivity">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:overScrollMode="never">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <!-- Header xanh -->
+            <LinearLayout
+                android:id="@+id/layoutGroupInfoHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="24dp"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btnGroupInfoBack"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/register_back"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter"
+                        app:srcCompat="@drawable/ic_reg_back"
+                        app:tint="@color/white" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <ImageButton
+                        android:id="@+id/btnGroupInfoMore"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/group_info_cd_more"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        app:srcCompat="@drawable/ic_call_more" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvGroupInfoInitials"
+                    android:layout_width="100dp"
+                    android:layout_height="100dp"
+                    android:layout_gravity="center_horizontal"
+                    android:background="@drawable/bg_circle_white"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:gravity="center"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="32sp"
+                    tools:text="HC" />
+
+                <TextView
+                    android:id="@+id/tvGroupInfoName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="16dp"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:maxLines="1"
+                    android:textColor="@color/white"
+                    android:textSize="26sp"
+                    tools:text="hội cà phê" />
+
+                <TextView
+                    android:id="@+id/tvGroupInfoSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="@font/nunito_semibold"
+                    android:textColor="@color/on_background_muted"
+                    android:textSize="13sp"
+                    tools:text="4 people. one very good habit." />
+            </LinearLayout>
+
+            <!-- Tờ trắng bo góc -->
+            <LinearLayout
+                android:id="@+id/layoutGroupInfoContent"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="24dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chats_sheet"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingTop="24dp"
+                android:paddingEnd="24dp"
+                android:paddingBottom="24dp">
+
+                <!-- 4 nút hành động -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnGroupCall"
+                        style="@style/Widget.Chatly.GroupAction">
+                        <ImageView
+                            style="@style/Widget.Chatly.GroupActionIcon"
+                            android:src="@drawable/ic_call_voice" />
+                        <TextView
+                            style="@style/Widget.Chatly.GroupActionLabel"
+                            android:text="@string/group_info_action_call" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnGroupVideo"
+                        style="@style/Widget.Chatly.GroupAction">
+                        <ImageView
+                            style="@style/Widget.Chatly.GroupActionIcon"
+                            android:src="@drawable/ic_call_video" />
+                        <TextView
+                            style="@style/Widget.Chatly.GroupActionLabel"
+                            android:text="@string/group_info_action_video" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnGroupMedia"
+                        style="@style/Widget.Chatly.GroupAction">
+                        <ImageView
+                            style="@style/Widget.Chatly.GroupActionIcon"
+                            android:src="@drawable/ic_attach_gallery" />
+                        <TextView
+                            style="@style/Widget.Chatly.GroupActionLabel"
+                            android:text="@string/group_info_action_media" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnGroupAdd"
+                        style="@style/Widget.Chatly.GroupAction">
+                        <ImageView
+                            style="@style/Widget.Chatly.GroupActionIcon"
+                            android:src="@drawable/ic_contacts_add_friend" />
+                        <TextView
+                            style="@style/Widget.Chatly.GroupActionLabel"
+                            android:text="@string/group_info_action_add" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Tiêu đề danh sách -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/nunito_extrabold"
+                        android:letterSpacing="0.05"
+                        android:text="@string/group_info_section_members"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/tvGroupInfoMemberCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/nunito_semibold"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        tools:text="4 members" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvGroupMembers"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never"
+                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+                    tools:itemCount="4"
+                    tools:listitem="@layout/item_group_info_member" />
+
+                <!-- Card cài đặt -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_privacy_card"
+                    android:orientation="vertical">
+
+                    <LinearLayout style="@style/Widget.Chatly.GroupSettingRow">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_bell"
+                            app:tint="@color/brand_primary" />
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/nunito_bold"
+                            android:text="@string/group_info_notifications"
+                            android:textColor="@color/surface_deep"
+                            android:textSize="15sp" />
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/swGroupNotifications"
+                            style="@style/Widget.Chatly.Profile.Switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/contacts_divider" />
+
+                    <LinearLayout style="@style/Widget.Chatly.GroupSettingRow">
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_lock"
+                            app:tint="@color/brand_primary" />
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/nunito_bold"
+                            android:text="@string/group_info_lock"
+                            android:textColor="@color/surface_deep"
+                            android:textSize="15sp" />
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/swGroupLock"
+                            style="@style/Widget.Chatly.Profile.Switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Rời nhóm -->
+                <LinearLayout
+                    android:id="@+id/btnGroupLeave"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="8dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/nunito_extrabold"
+                        android:text="@string/group_info_leave"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="15sp" />
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_prof_logout"
+                        app:tint="@color/surface_deep" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

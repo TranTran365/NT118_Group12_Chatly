@@ -1,6 +1,7 @@
 package com.group12.chatly.ui.chat;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,6 +17,22 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import android.content.Intent;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.group12.chatly.ui.profile.LockPinActivity;
+import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.PinManager;
+
+import com.group12.chatly.data.model.Chat;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.ContactRepository;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -36,12 +53,16 @@ import com.group12.chatly.data.model.Message;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.ui.contacts.GroupInfoActivity;
 
 import java.util.List;
 public class ChatActivity extends AppCompatActivity implements AttachmentBottomSheet.Listener {
 
     public static final String EXTRA_TARGET_USER_ID = "extra_target_user_id";
     public static final String EXTRA_TARGET_USER_NAME = "extra_target_user_name";
+    /** Mở chat nhóm: truyền chatId + tên nhóm (không truyền TARGET_USER_ID). */
+    public static final String EXTRA_CHAT_ID = "extra_chat_id";
+    public static final String EXTRA_GROUP_NAME = "extra_group_name";
 
     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
     private static final long TYPING_IDLE_MS = 3000;     // ngừng gõ 3s thì tắt
@@ -50,6 +71,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private String currentUserId;
     private String targetUserId;
     private String targetUserName;
+    private boolean isGroup;
     private String chatId;
 
     private RecyclerView rcvMessages;
@@ -80,6 +102,29 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private ImageView btnAttachment;
     private EmojiPickerController emojiPicker;
 
+    // Nhóm
+    private List<String> loadedParticipants;
+    private final Map<String, MessageAdapter.Member> members = new HashMap<>();
+    private final Set<String> typingUids = new LinkedHashSet<>();
+    private final Map<String, Long> lastTypingAt = new HashMap<>();
+    private final Map<String, Runnable> typingExpiry = new HashMap<>();
+    private boolean groupTypingBaselineSet = false;
+
+    private static final String STATE_UNLOCKED = "state_chat_unlocked";
+    private boolean unlocked = true;
+
+    private final ActivityResultLauncher<Intent> unlockLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK) {
+                    unlocked = true;
+                    View root = findViewById(R.id.rootChat);
+                    if (root != null) root.setVisibility(View.VISIBLE);
+                    chatRepository.markAsRead(chatId, currentUserId);
+                } else {
+                    finish();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -101,14 +146,33 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         targetUserId = getIntent().getStringExtra(EXTRA_TARGET_USER_ID);
         targetUserName = getIntent().getStringExtra(EXTRA_TARGET_USER_NAME);
 
-        if (currentUserId == null || targetUserId == null) {
+        String groupChatId = getIntent().getStringExtra(EXTRA_CHAT_ID);
+        isGroup = groupChatId != null;
+        if (isGroup) {
+            targetUserName = getIntent().getStringExtra(EXTRA_GROUP_NAME);
+        }
+
+        if (currentUserId == null || (targetUserId == null && !isGroup)) {
             Toast.makeText(this, "User information missing", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
-        chatId = ChatRepository.getDirectChatId(currentUserId, targetUserId);
+        chatId = isGroup ? groupChatId : ChatRepository.getDirectChatId(currentUserId, targetUserId);
         chatRepository = ChatRepository.getInstance();
+
+        boolean restoredUnlocked = savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_UNLOCKED, false); // xoay màn hình không hỏi lại
+        if (!restoredUnlocked && ChatLockManager.isLocked(this, currentUserId, chatId)) {
+            if (PinManager.getInstance(this).hasPin()) {
+                unlocked = false;
+                if (rootChat != null) rootChat.setVisibility(View.INVISIBLE);
+                unlockLauncher.launch(new Intent(this, LockPinActivity.class)
+                        .putExtra(LockPinActivity.EXTRA_MODE, LockPinActivity.MODE_VERIFY));
+            } else {
+                ChatLockManager.clearAll(this); // PIN không còn thì không để người dùng kẹt
+            }
+        }
 
         initViews();
         setupRecyclerView();
@@ -146,10 +210,14 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         btnScrollBottom = findViewById(R.id.btnScrollBottom);
 
         tvUserName.setText(targetUserName != null ? targetUserName : "User");
-        tvUserStatus.setText(R.string.chat_status_online);
+        if (isGroup) {
+            tvUserStatus.setText("");
+        } else {
+            tvUserStatus.setText(R.string.chat_status_online);
+        }
 
         ImageView imgAvatar = findViewById(R.id.imgAvatar);
-        chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
+        if (!isGroup) chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
             @Override
             public void onSuccess(com.group12.chatly.data.model.User user) {
                 if (user != null && !isFinishing() && !isDestroyed()) {
@@ -191,6 +259,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private void setupRecyclerView() {
         messageAdapter = new MessageAdapter(currentUserId);
+        messageAdapter.setGroupMode(isGroup);
         messageAdapter.setOnMessageClickListener(message ->
                 MessageActionsDialogFragment.newInstance(chatId, message, currentUserId)
                         .show(getSupportFragmentManager(), MessageActionsDialogFragment.TAG));
@@ -233,6 +302,16 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
+
+        if (isGroup) {
+            View.OnClickListener openInfo = v -> {
+                Intent i = new Intent(this, GroupInfoActivity.class);
+                i.putExtra(GroupInfoActivity.EXTRA_CHAT_ID, chatId);
+                startActivity(i);
+            };
+            findViewById(R.id.layoutChatAvatar).setOnClickListener(openInfo);
+            findViewById(R.id.layoutChatTitle).setOnClickListener(openInfo);
+        }
 
         // The call SDK still requires project credentials and an authenticated service lifecycle.
         findViewById(R.id.btnCallVoice).setOnClickListener(v ->
@@ -327,11 +406,19 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
                     // Tin cuối là của người kia: coi như đã đọc nếu màn hình đang hiển thị VÀ đang ở đáy
                     if (!isMyMessage) {
-                        if ((atBottom || isFirstLoad) && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                        if ((atBottom || isFirstLoad) && unlocked
+                                && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
                             chatRepository.markAsRead(chatId, currentUserId);
                         }
                         handler.removeCallbacks(hideTypingRunnable);
                         showTypingStatus(false);
+
+                        if (isGroup) {
+                            setGroupTyper(last.getSenderId(), false);
+                            updateGroupTypingRow();
+                        }
+
+
                     }
                 }
             }
@@ -346,6 +433,14 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     /** Theo dõi document chat: người kia đã đọc đến đâu (✓✓) và có đang gõ không. */
     private void listenChatState() {
         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
+            if (isGroup) {
+                if (chat != null) {
+                    bindGroupHeader(chat);
+                    messageAdapter.setOtherReadAtMillis(minReadAtOfOthers(chat)); // ✓✓ khi TẤT CẢ đã đọc
+                    if (!fromCache) handleGroupTyping(chat);
+                }
+                return;
+            }
             long otherReadAt = chat == null ? 0 : chat.readAtMillisOf(targetUserId);
             messageAdapter.setOtherReadAtMillis(otherReadAt);
 
@@ -354,6 +449,110 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                 handleOtherTyping(chat == null ? 0 : chat.typingAtMillisOf(targetUserId));
             }
         });
+    }
+
+    /** Header chat nhóm: tên, số thành viên, ảnh nhóm. */
+    private void bindGroupHeader(com.group12.chatly.data.model.Chat chat) {
+        if (isFinishing() || isDestroyed()) return;
+
+        if (!TextUtils.isEmpty(chat.getName())) {
+            tvUserName.setText(chat.getName());
+        }
+        int memberCount = chat.getParticipants() == null ? 0 : chat.getParticipants().size();
+        tvUserStatus.setText(getResources().getQuantityString(
+                R.plurals.group_chat_member_count, memberCount, memberCount));
+
+        ImageView imgAvatar = findViewById(R.id.imgAvatar);
+        if (imgAvatar != null && !TextUtils.isEmpty(chat.getAvatarUrl())) {
+            com.bumptech.glide.Glide.with(this)
+                    .load(chat.getAvatarUrl())
+                    .circleCrop()
+                    .into(imgAvatar);
+        }
+
+        List<String> parts = chat.getParticipants();
+        if (parts != null && !parts.equals(loadedParticipants)) {
+            loadedParticipants = new ArrayList<>(parts);
+            ContactRepository.getInstance().getUsersByIds(parts, new AuthCallback<List<User>>() {
+                @Override
+                public void onSuccess(List<User> users) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Map<String, MessageAdapter.Member> map = new HashMap<>();
+                    for (User u : users) {
+                        map.put(u.getUserId(), new MessageAdapter.Member(u.getDisplayName(), u.getAvatarUrl()));
+                    }
+                    members.clear();
+                    members.putAll(map);
+                    messageAdapter.setMembers(map);
+                    updateGroupTypingRow();
+                }
+
+                @Override
+                public void onFailure(String errorMessage) { }
+            });
+        }
+    }
+
+    private long minReadAtOfOthers(Chat chat) {
+        long min = Long.MAX_VALUE;
+        for (String uid : chat.getParticipants()) {
+            if (uid.equals(currentUserId)) continue;
+            min = Math.min(min, chat.readAtMillisOf(uid));
+        }
+        return min == Long.MAX_VALUE ? 0 : min;
+    }
+
+    private void handleGroupTyping(Chat chat) {
+        boolean baseline = !groupTypingBaselineSet; // lần đầu chỉ lấy mốc, tránh hiện typing cũ
+        groupTypingBaselineSet = true;
+        for (String uid : chat.getParticipants()) {
+            if (uid.equals(currentUserId)) continue;
+            long t = chat.typingAtMillisOf(uid);
+            Long prev = lastTypingAt.put(uid, t);
+            if (baseline) continue;
+            if (t == 0) setGroupTyper(uid, false);
+            else if (prev == null || t != prev) setGroupTyper(uid, true);
+        }
+        updateGroupTypingRow();
+    }
+
+    private void setGroupTyper(String uid, boolean typing) {
+        Runnable old = typingExpiry.remove(uid);
+        if (old != null) handler.removeCallbacks(old);
+        if (!typing) { typingUids.remove(uid); return; }
+        typingUids.add(uid);
+        Runnable expire = () -> {
+            typingUids.remove(uid);
+            typingExpiry.remove(uid);
+            updateGroupTypingRow();
+        };
+        typingExpiry.put(uid, expire);
+        handler.postDelayed(expire, TYPING_EXPIRE_MS);
+    }
+
+    private void updateGroupTypingRow() {
+        View row = findViewById(R.id.layoutGroupTyping);
+        if (typingUids.isEmpty()) { row.setVisibility(View.GONE); return; }
+
+        List<String> names = new ArrayList<>();
+        for (String uid : typingUids) {
+            MessageAdapter.Member m = members.get(uid);
+            names.add(m != null && m.name != null ? m.name : "…");
+        }
+        String text;
+        if (names.size() == 1) text = getString(R.string.group_typing_one, names.get(0));
+        else if (names.size() == 2) text = getString(R.string.group_typing_two, names.get(0), names.get(1));
+        else text = getString(R.string.group_typing_many, names.get(0), names.size() - 1);
+        ((TextView) findViewById(R.id.tvGroupTyping)).setText(text);
+
+        MessageAdapter.bindAvatar(findViewById(R.id.tvGroupTypingInitials),
+                findViewById(R.id.ivGroupTyping), members.get(typingUids.iterator().next()), names.get(0));
+
+        boolean atBottom = !rcvMessages.canScrollVertically(1);
+        row.setVisibility(View.VISIBLE);
+        if (atBottom && messageAdapter.getItemCount() > 0) {
+            rcvMessages.post(() -> rcvMessages.scrollToPosition(messageAdapter.getItemCount() - 1));
+        }
     }
 
     // ---------- Typing: phía người gõ ----------
@@ -404,6 +603,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     }
 
     private void showTypingStatus(boolean typing) {
+        if (isGroup) return; // nhóm: dòng status là số thành viên, không phải online/typing
         tvUserStatus.setText(typing
                 ? R.string.chat_status_typing
                 : R.string.chat_status_online);
@@ -421,6 +621,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     protected void onResume() {
         super.onResume();
         if (chatRepository != null) chatRepository.markAsRead(chatId, currentUserId);
+        if (chatRepository != null && unlocked) chatRepository.markAsRead(chatId, currentUserId);
     }
 
     @Override
@@ -439,6 +640,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         if (mediaController != null) mediaController.saveState(outState);
         super.onSaveInstanceState(outState);
+
+        outState.putBoolean(STATE_UNLOCKED, unlocked);
     }
 
     @Override

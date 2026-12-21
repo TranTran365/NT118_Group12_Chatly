@@ -444,11 +444,12 @@ public class AuthRepository {
         }
 
         String uid = firebaseUser.getUid();
-        firestore.collection(COLLECTION_USERS)
-                .document(uid)
-                .update("displayName", fullName,
-                        "bio", bio,
-                        "phoneNumber", phone)
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("displayName", fullName);
+        data.put("bio", bio);
+        data.put("phoneNumber", phone);
+        firestore.collection(COLLECTION_USERS).document(uid)
+                .set(data, com.google.firebase.firestore.SetOptions.merge())
                 .addOnSuccessListener(aVoid -> getCurrentUserProfile(callback))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }

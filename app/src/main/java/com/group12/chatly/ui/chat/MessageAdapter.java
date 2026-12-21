@@ -10,6 +10,15 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import android.content.Context;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import androidx.core.content.res.ResourcesCompat;
+import java.util.HashMap;
+import java.util.Map;
+
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.core.widget.ImageViewCompat;
@@ -52,6 +61,38 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private long otherReadAtMillis = 0;
     private boolean showTyping = false;
     private String playingVoice;
+
+    private boolean groupMode;
+    private final Map<String, Member> members = new HashMap<>();
+
+    public static class Member {
+        public final String name, avatarUrl;
+        public Member(String name, String avatarUrl) { this.name = name; this.avatarUrl = avatarUrl; }
+    }
+
+    public void setGroupMode(boolean groupMode) { this.groupMode = groupMode; }
+
+    public void setMembers(Map<String, Member> map) {
+        members.clear();
+        members.putAll(map);
+        notifyDataSetChanged();
+    }
+
+    static String initialsOf(String name) {
+        if (name == null || name.trim().isEmpty()) return "?";
+        String[] p = name.trim().split("\\s+");
+        String first = p[0].substring(0, 1);
+        String last = p.length > 1 ? p[p.length - 1].substring(0, 1) : "";
+        return (first + last).toUpperCase(Locale.getDefault());
+    }
+
+    static void bindAvatar(TextView ini, ImageView img, Member m, String fallbackName) {
+        String name = (m != null && m.name != null) ? m.name : fallbackName;
+        ini.setText(initialsOf(name));
+        boolean hasImg = m != null && !TextUtils.isEmpty(m.avatarUrl);
+        img.setVisibility(hasImg ? View.VISIBLE : View.GONE);
+        if (hasImg) Glide.with(img).load(m.avatarUrl).circleCrop().into(img);
+    }
 
     public interface OnMessageClickListener {
         void onMessageLongClick(Message message);
@@ -157,30 +198,111 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         } else if (viewType == VIEW_TYPE_SENT_IMAGE) {
             return new SentImageViewHolder(inflater.inflate(R.layout.item_message_sent_image, parent, false));
         } else if (viewType == VIEW_TYPE_RECEIVED_IMAGE) {
-            return new ReceivedImageViewHolder(inflater.inflate(R.layout.item_message_received_image, parent, false));
+            return new ReceivedImageViewHolder(inflateReceived(inflater, R.layout.item_message_received_image, parent));
         } else if (viewType == VIEW_TYPE_SENT_VIDEO) {
             return new SentVideoViewHolder(inflater.inflate(R.layout.item_message_sent_video, parent, false));
         } else if (viewType == VIEW_TYPE_RECEIVED_VIDEO) {
-            return new ReceivedVideoViewHolder(inflater.inflate(R.layout.item_message_received_video, parent, false));
+            return new ReceivedVideoViewHolder(inflateReceived(inflater, R.layout.item_message_received_video, parent));
         } else if (viewType == VIEW_TYPE_SENT_VOICE) {
             return new SentVoiceViewHolder(inflater.inflate(R.layout.item_message_sent_voice, parent, false));
         } else if (viewType == VIEW_TYPE_RECEIVED_VOICE) {
-            return new ReceivedVoiceViewHolder(inflater.inflate(R.layout.item_message_received_voice, parent, false));
+            return new ReceivedVoiceViewHolder(inflateReceived(inflater, R.layout.item_message_received_voice, parent));
         } else if (viewType == VIEW_TYPE_SENT_FILE) {
             return new SentFileViewHolder(inflater.inflate(R.layout.item_message_sent_file, parent, false));
         } else if (viewType == VIEW_TYPE_RECEIVED_FILE) {
-            return new ReceivedFileViewHolder(inflater.inflate(R.layout.item_message_received_file, parent, false));
+            return new ReceivedFileViewHolder(inflateReceived(inflater, R.layout.item_message_received_file, parent));
         } else if (viewType == VIEW_TYPE_SENT_LOCATION) {
             return new SentLocationViewHolder(inflater.inflate(R.layout.item_message_sent_location, parent, false));
         } else if (viewType == VIEW_TYPE_RECEIVED_LOCATION) {
-            return new ReceivedLocationViewHolder(inflater.inflate(R.layout.item_message_received_location, parent, false));
+            return new ReceivedLocationViewHolder(inflateReceived(inflater, R.layout.item_message_received_location, parent));
         } else if (viewType == VIEW_TYPE_SENT) {
             return new SentViewHolder(inflater.inflate(R.layout.item_message_sent, parent, false));
         } else if (viewType == VIEW_TYPE_TYPING) {
             return new TypingViewHolder(inflater.inflate(R.layout.item_typing_indicator, parent, false));
         } else {
-            return new ReceivedViewHolder(inflater.inflate(R.layout.item_message_received, parent, false));
+            return new ReceivedViewHolder(inflateReceived(inflater, R.layout.item_message_received, parent));
         }
+    }
+
+    private View inflateReceived(LayoutInflater inf, int layout, ViewGroup parent) {
+        View inner = inf.inflate(layout, parent, false);
+        return groupMode ? wrapWithSender(parent.getContext(), inner) : inner;
+    }
+
+    /** [avatar 28dp] [tên người gửi / view tin nhắn gốc] — không đụng tới layout gốc. */
+    private View wrapWithSender(Context c, View inner) {
+        float d = c.getResources().getDisplayMetrics().density;
+        int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new RecyclerView.LayoutParams(MATCH, WRAP));
+        row.setPadding((int) (16 * d), 0, 0, 0);
+
+        FrameLayout avatar = new FrameLayout(c);
+        avatar.setId(R.id.group_sender_avatar);
+        avatar.setBackgroundResource(R.drawable.bg_group_member_avatar);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams((int) (28 * d), (int) (28 * d));
+        ap.gravity = Gravity.BOTTOM;
+        ap.bottomMargin = (int) (4 * d);
+        row.addView(avatar, ap);
+
+        TextView ini = new TextView(c);
+        ini.setId(R.id.group_sender_initials);
+        ini.setTextSize(10);
+        ini.setTextColor(ContextCompat.getColor(c, R.color.brand_primary));
+        ini.setTypeface(ResourcesCompat.getFont(c, R.font.nunito_extrabold));
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(WRAP, WRAP);
+        ip.gravity = Gravity.CENTER;
+        avatar.addView(ini, ip);
+
+        ImageView img = new ImageView(c);
+        img.setId(R.id.group_sender_image);
+        img.setVisibility(View.GONE);
+        avatar.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        row.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        TextView name = new TextView(c);
+        name.setId(R.id.group_sender_name);
+        name.setTextSize(12);
+        name.setTextColor(ContextCompat.getColor(c, R.color.brand_primary));
+        name.setTypeface(ResourcesCompat.getFont(c, R.font.nunito_extrabold));
+        name.setPadding((int) (8 * d), (int) (4 * d), 0, 0);
+        col.addView(name, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        inner.setPadding((int) (8 * d), inner.getPaddingTop(), inner.getPaddingRight(), inner.getPaddingBottom());
+        col.addView(inner, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return row;
+    }
+
+    private boolean isReceivedType(int t) {
+        return t == VIEW_TYPE_RECEIVED || t == VIEW_TYPE_RECEIVED_IMAGE || t == VIEW_TYPE_RECEIVED_VIDEO
+                || t == VIEW_TYPE_RECEIVED_VOICE || t == VIEW_TYPE_RECEIVED_FILE || t == VIEW_TYPE_RECEIVED_LOCATION;
+    }
+
+    private boolean sameSenderAt(int pos, String uid) {
+        if (pos < 0 || pos >= displayList.size()) return false;
+        Message m = displayList.get(pos).message; // date header -> null
+        return m != null && uid != null && uid.equals(m.getSenderId());
+    }
+
+    private void bindGroupSender(View row, int position) {
+        Message msg = displayList.get(position).message;
+        String uid = msg.getSenderId();
+        Member m = members.get(uid);
+        String fallback = msg.getSenderName() == null ? "?" : msg.getSenderName();
+
+        TextView tvName = row.findViewById(R.id.group_sender_name);
+        tvName.setText(m != null && m.name != null ? m.name : fallback);
+        tvName.setVisibility(sameSenderAt(position - 1, uid) ? View.GONE : View.VISIBLE);   // chỉ tin đầu chuỗi
+
+        View avatar = row.findViewById(R.id.group_sender_avatar);
+        avatar.setVisibility(sameSenderAt(position + 1, uid) ? View.INVISIBLE : View.VISIBLE); // chỉ tin cuối chuỗi
+        bindAvatar(row.findViewById(R.id.group_sender_initials),
+                row.findViewById(R.id.group_sender_image), m, fallback);
     }
 
     @Override
@@ -188,6 +310,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         if (holder instanceof TypingViewHolder) return;
 
         DisplayItem item = displayList.get(position);
+        if (groupMode && isReceivedType(item.type)) bindGroupSender(holder.itemView, position);
 
         if (holder instanceof DateHeaderViewHolder) {
             ((DateHeaderViewHolder) holder).tvDateHeader.setText(item.dateText);

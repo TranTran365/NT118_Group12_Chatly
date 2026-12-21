@@ -31,6 +31,7 @@
             app:tint="@color/white" />
 
         <FrameLayout
+            android:id="@+id/layoutChatAvatar"
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:layout_marginStart="8dp">
@@ -52,6 +53,7 @@
         </FrameLayout>
 
         <LinearLayout
+            android:id="@+id/layoutChatTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
@@ -106,13 +108,59 @@
             android:id="@+id/rcvMessages"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_above="@id/layoutInputBar"
+            android:layout_above="@id/layoutGroupTyping"
             android:clipToPadding="false"
             android:paddingTop="12dp"
             android:paddingBottom="12dp" />
 
-        <!-- Nút báo tin nhắn mới / cuộn xuống đáy -->
+        <!-- Flow typing indicator row for group chat -->
         <LinearLayout
+            android:id="@+id/layoutGroupTyping"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/layoutInputBar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_group_member_avatar">
+
+                <TextView
+                    android:id="@+id/tvGroupTypingInitials"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="11sp" />
+
+                <ImageView
+                    android:id="@+id/ivGroupTyping"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvGroupTyping"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:fontFamily="@font/nunito_bold"
+                android:textColor="@color/brand_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <!-- Nút báo tin nhắn mới / cuộn xuống đáy -->
+        <TextView
             android:id="@+id/btnScrollBottom"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -123,31 +171,16 @@
             android:clickable="true"
             android:elevation="4dp"
             android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
+            android:fontFamily="@font/nunito_semibold"
             android:paddingStart="14dp"
             android:paddingTop="6dp"
             android:paddingEnd="14dp"
             android:paddingBottom="6dp"
+            android:text="@string/chat_notice_new_message"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
             android:visibility="gone"
-            tools:visibility="visible">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/nunito_extrabold"
-                android:text="@string/chat_notice_new_message"
-                android:textColor="@color/surface_deep"
-                android:textSize="12sp" />
-
-            <ImageView
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:layout_marginStart="6dp"
-                android:contentDescription="Scroll Down"
-                android:src="@drawable/ic_arrow_down"
-                app:tint="@color/surface_deep" />
-        </LinearLayout>
+            tools:visibility="visible" />
 
         <LinearLayout
             android:id="@+id/layoutInputBar"
