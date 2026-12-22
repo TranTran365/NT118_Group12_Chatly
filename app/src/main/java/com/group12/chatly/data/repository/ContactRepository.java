@@ -301,6 +301,22 @@ public class ContactRepository {
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
+    public void getPendingSentRequests(@NonNull String currentUserId, @NonNull AuthCallback<List<Friendship>> callback) {
+        firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("requesterId", currentUserId)
+                .whereEqualTo("status", Friendship.STATUS_PENDING)
+                .get()
+                .addOnSuccessListener(querySnapshot -> {
+                    List<Friendship> list = new ArrayList<>();
+                    for (DocumentSnapshot doc : querySnapshot.getDocuments()) {
+                        Friendship f = doc.toObject(Friendship.class);
+                        if (f != null) list.add(f);
+                    }
+                    callback.onSuccess(list);
+                })
+                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
     /**
      * Realtime listener for accepted friendships where current user is requester.
      */

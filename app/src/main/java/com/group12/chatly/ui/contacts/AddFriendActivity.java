@@ -19,13 +19,26 @@ import com.group12.chatly.R;
 
 import java.util.Locale;
 
+import android.view.inputmethod.EditorInfo;
+import android.widget.Toast;
+import androidx.lifecycle.ViewModelProvider;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.group12.chatly.data.model.Friendship;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.ui.chat.ChatActivity;
+import com.group12.chatly.viewmodel.ContactViewModel;
+import java.util.List;
+
 public class AddFriendActivity extends AppCompatActivity {
 
     /** Các trạng thái của khối kết quả (khớp các frame Figma). */
     private enum ResultState { LOADING, FOUND, ALREADY_FRIEND, SELF, NOT_FOUND }
 
     // TODO: bỏ khi làm logic tìm người. Đổi giá trị để xem từng frame trên máy.
-    private static final ResultState PREVIEW_STATE = ResultState.LOADING;
+    private ContactViewModel vm;
+    private User target;          // người vừa tìm thấy
+    private boolean searching;    // chỉ phản ứng khi người dùng tự bấm tìm
 
     private TextView tvTabEmail, tvTabPhone, tvFieldLabel, tvHelper;
     private TextInputLayout tilAddFriend;
@@ -67,7 +80,12 @@ public class AddFriendActivity extends AppCompatActivity {
 
         setupInsets();
         setupClicks();
-        showPreview();
+        vm = new ViewModelProvider(this).get(ContactViewModel.class);
+        setupSearch();
+        observeSearch();
+        layoutResult.setVisibility(View.GONE);
+        layoutEmpty.setVisibility(View.GONE);
+        layoutLoading.setVisibility(View.GONE);
     }
 
     private void setupInsets() {
@@ -95,10 +113,14 @@ public class AddFriendActivity extends AppCompatActivity {
         tvTabPhone.setOnClickListener(v -> selectTab(false));
 
         btnSend.setOnClickListener(v -> {
+            if (target == null) return;
             if (resultState == ResultState.ALREADY_FRIEND) {
-                // TODO: mở ChatActivity với người này
+                Intent i = new Intent(this, ChatActivity.class);
+                i.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, target.getUserId());
+                i.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, target.getDisplayName());
+                startActivity(i);
             } else if (resultState == ResultState.FOUND) {
-                // TODO: gửi lời mời kết bạn
+                vm.sendFriendRequest(target.getUserId());
             }
         });
 
@@ -114,25 +136,7 @@ public class AddFriendActivity extends AppCompatActivity {
     }
 
     /** Dữ liệu mẫu để so giao diện với Figma. Thay bằng kết quả tìm thật ở bước logic. */
-    private void showPreview() {
-        switch (PREVIEW_STATE) {
-            case LOADING:
-                etAddFriend.setText(R.string.add_friend_sample_email);
-                showLoading();
-                break;
-            case ALREADY_FRIEND:
-                bindResult("Minh Anh", "minh.anh@email.com", ResultState.ALREADY_FRIEND);
-                break;
-            case SELF:
-                bindResult("Alex Morgan", "alex.morgan@email.com", ResultState.SELF);
-                break;
-            case NOT_FOUND:
-                showNotFound();
-                break;
-            default:
-                bindResult("An Võ", "an.vo@email.com", ResultState.FOUND);
-        }
-    }
+
 
     // ---------------------------------------------------------------- UI
 
@@ -149,6 +153,7 @@ public class AddFriendActivity extends AppCompatActivity {
                 ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 : InputType.TYPE_CLASS_PHONE);
         etAddFriend.setText("");
+        etAddFriend.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
     }
 
     private void showLoading() {
@@ -181,6 +186,8 @@ public class AddFriendActivity extends AppCompatActivity {
 
     /** Hiện kết quả tìm được (FOUND / ALREADY_FRIEND / SELF). */
     private void bindResult(String name, String email, ResultState state) {
+        btnSend.setEnabled(true);
+        btnSend.setAlpha(1f);
         resultState = state;
         hideLoading();
         layoutResult.setVisibility(View.VISIBLE);
@@ -220,5 +227,89 @@ public class AddFriendActivity extends AppCompatActivity {
         String first = parts[0].substring(0, 1);
         String last = parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "";
         return (first + last).toUpperCase(Locale.getDefault());
+    }
+
+    private void setupSearch() {
+        etAddFriend.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        etAddFriend.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                performSearch();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void performSearch() {
+        String q = etAddFriend.getText() == null ? "" : etAddFriend.getText().toString().trim();
+        if (q.isEmpty()) return;
+        target = null;
+
+        // Tìm chính mình: repo loại sẵn uid của mình khỏi kết quả nên phải check riêng
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me != null && me.getEmail() != null && q.equalsIgnoreCase(me.getEmail())) {
+            searching = false;
+            String name = me.getDisplayName() == null ? q : me.getDisplayName();
+            bindResult(name, me.getEmail(), ResultState.SELF);
+            return;
+        }
+        searching = true;
+        showLoading();
+        vm.searchUsers(q);
+    }
+
+    private void observeSearch() {
+        vm.getSearchResultState().observe(this, state -> {
+            if (!searching || state.isLoading()) return;
+            if (state.isError()) {
+                searching = false;
+                showNotFound();
+                if (state.getErrorMessage() != null)
+                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (state.isSuccess()) {
+                List<User> r = state.getData();
+                if (r == null || r.isEmpty()) { searching = false; showNotFound(); return; }
+                target = r.get(0);
+                vm.checkFriendshipStatus(target.getUserId()); // quyết định FOUND / ALREADY_FRIEND / đã gửi
+            }
+        });
+
+        vm.getFriendshipStatusState().observe(this, state -> {
+            if (target == null || !state.isSuccess()) return;
+            searching = false;
+            Friendship f = state.getData();
+            String name = target.getDisplayName() == null ? "?" : target.getDisplayName();
+            String email = target.getEmail() == null ? "" : target.getEmail();
+            String myUid = FirebaseAuth.getInstance().getUid();
+
+            if (f == null) {
+                bindResult(name, email, ResultState.FOUND);
+            } else if (Friendship.STATUS_ACCEPTED.equals(f.getStatus())) {
+                bindResult(name, email, ResultState.ALREADY_FRIEND);
+            } else if (Friendship.STATUS_PENDING.equals(f.getStatus())) {
+                bindResult(name, email, ResultState.FOUND);
+                if (myUid != null && myUid.equals(f.getRequesterId())) {
+                    tvSendLabel.setText(R.string.add_friend_request_sent); // mình đã gửi rồi
+                    btnSend.setEnabled(false);
+                    btnSend.setAlpha(0.6f);
+                } // người kia đã gửi cho mình: bấm Send là tự chấp nhận
+            } else {
+                showNotFound(); // BLOCKED: không lộ ra là đã bị chặn
+            }
+        });
+
+        vm.getSendRequestState().observe(this, state -> {
+            if (state.isLoading()) {
+                btnSend.setEnabled(false);
+                btnSend.setAlpha(0.6f);
+            } else if (state.isError()) {
+                btnSend.setEnabled(true);
+                btnSend.setAlpha(1f);
+                if (state.getErrorMessage() != null)
+                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 }

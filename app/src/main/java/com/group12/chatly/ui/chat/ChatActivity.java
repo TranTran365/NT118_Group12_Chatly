@@ -1,6 +1,7 @@
 package com.group12.chatly.ui.chat;
 
 import android.content.Context;
+import com.group12.chatly.ui.contacts.FriendProfileActivity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -73,6 +74,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private String targetUserName;
     private boolean isGroup;
     private String chatId;
+
+    private boolean targetOnline;
 
     private RecyclerView rcvMessages;
     private EditText etMessage;
@@ -220,6 +223,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         if (!isGroup) chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
             @Override
             public void onSuccess(com.group12.chatly.data.model.User user) {
+                targetOnline = user.isOnline();
                 if (user != null && !isFinishing() && !isDestroyed()) {
                     if (!TextUtils.isEmpty(user.getDisplayName())) {
                         tvUserName.setText(user.getDisplayName());
@@ -303,15 +307,27 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
 
+        
+
+        View.OnClickListener openInfo;
         if (isGroup) {
-            View.OnClickListener openInfo = v -> {
+            openInfo = v -> {
                 Intent i = new Intent(this, GroupInfoActivity.class);
                 i.putExtra(GroupInfoActivity.EXTRA_CHAT_ID, chatId);
                 startActivity(i);
             };
-            findViewById(R.id.layoutChatAvatar).setOnClickListener(openInfo);
-            findViewById(R.id.layoutChatTitle).setOnClickListener(openInfo);
+        } else {
+            openInfo = v -> {
+                Intent i = new Intent(this, FriendProfileActivity.class);
+                i.putExtra(FriendProfileActivity.EXTRA_UID, targetUserId);
+                i.putExtra(FriendProfileActivity.EXTRA_NAME, tvUserName.getText().toString());
+                i.putExtra(FriendProfileActivity.EXTRA_ONLINE, targetOnline);
+                i.putExtra(FriendProfileActivity.EXTRA_FROM_CHAT, true);
+                startActivity(i);
+            };
         }
+        findViewById(R.id.layoutChatAvatar).setOnClickListener(openInfo);
+        findViewById(R.id.layoutChatTitle).setOnClickListener(openInfo);
 
         // The call SDK still requires project credentials and an authenticated service lifecycle.
         findViewById(R.id.btnCallVoice).setOnClickListener(v ->

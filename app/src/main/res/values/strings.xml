@@ -34,4 +34,6 @@
     <string name="default_coordinates">Lat: 0.0, Lng: 0.0</string>
     <string name="gps_disabled_prompt">GPS is disabled. Please enable location services in settings.</string>
 
+    <string name="add_friend_request_sent">Request sent</string>
+
 </resources>

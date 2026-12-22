@@ -24,6 +24,14 @@ import com.group12.chatly.data.repository.ContactRepository;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.group12.chatly.ui.chat.ChatActivity;
 import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.widget.SwitchCompat;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.ui.profile.LockPinActivity;
+import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.PinManager;
 
 public class FriendProfileActivity extends AppCompatActivity
         implements BlockFriendDialogFragment.Listener,
@@ -42,6 +50,24 @@ public class FriendProfileActivity extends AppCompatActivity
 
     private String friendUid;
     private String friendName;
+
+    public static final String EXTRA_FROM_CHAT = "extra_from_chat";
+
+    private String myUid, chatId;
+    private SwitchCompat swLock;
+    private boolean updatingLockUi = false;
+
+    private final ActivityResultLauncher<Intent> lockEnableLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == RESULT_OK) ChatLockManager.setLocked(this, myUid, chatId, true);
+                refreshLockSwitch();
+            });
+
+    private final ActivityResultLauncher<Intent> lockDisableLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == RESULT_OK) ChatLockManager.setLocked(this, myUid, chatId, false);
+                refreshLockSwitch();
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,17 +118,48 @@ public class FriendProfileActivity extends AppCompatActivity
                 UnblockFriendDialogFragment.newInstance(friendName)
                         .show(getSupportFragmentManager(), UnblockFriendDialogFragment.TAG));
 
+        myUid = AuthRepository.getInstance().getCurrentUserId();
+        chatId = (myUid != null && friendUid != null)
+                ? ChatRepository.getDirectChatId(myUid, friendUid) : null;
+        View cardLock = findViewById(R.id.cardFriendLock);
+        cardLock.setVisibility(chatId == null || blocked ? View.GONE : View.VISIBLE);
+        swLock = findViewById(R.id.swFriendLock);
+        refreshLockSwitch();
+        swLock.setOnCheckedChangeListener((b, checked) -> {
+            if (updatingLockUi || chatId == null) return;
+            if (checked) {
+                if (PinManager.getInstance(this).hasPin()) {
+                    ChatLockManager.setLocked(this, myUid, chatId, true);
+                } else {
+                    lockEnableLauncher.launch(pinIntent(LockPinActivity.MODE_CREATE));
+                }
+            } else {
+                lockDisableLauncher.launch(pinIntent(LockPinActivity.MODE_VERIFY));
+            }
+        });
+
         if (blocked) applyBlockedState();
 
         setupInsets();
     }
 
     private void openChat() {
+        if (getIntent().getBooleanExtra(EXTRA_FROM_CHAT, false)) { finish(); return; }
         if (TextUtils.isEmpty(friendUid)) return; // chạy preview: không có uid
         Intent intent = new Intent(this, ChatActivity.class);
         intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, friendUid);
         intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, friendName);
         startActivity(intent);
+    }
+
+    private void refreshLockSwitch() {
+        updatingLockUi = true;
+        swLock.setChecked(chatId != null && ChatLockManager.isLocked(this, myUid, chatId));
+        updatingLockUi = false;
+    }
+
+    private Intent pinIntent(int mode) {
+        return new Intent(this, LockPinActivity.class).putExtra(LockPinActivity.EXTRA_MODE, mode);
     }
 
     private void startCall(boolean isVideo) {
