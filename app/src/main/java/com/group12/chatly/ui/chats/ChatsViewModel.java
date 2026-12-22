@@ -18,6 +18,7 @@ import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.utils.ChatLockManager;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -97,6 +98,11 @@ public class ChatsViewModel extends AndroidViewModel {
         applyFilter();
     }
 
+    /** Gọi khi quay lại màn hình: trạng thái khoá có thể đã đổi. */
+    public void refresh() {
+        rebuild();
+    }
+
     private void startListening() {
         registration = chatRepository.listenForChats(myUid, new ChatRepository.ChatsListener() {
             @Override
@@ -119,18 +125,16 @@ public class ChatsViewModel extends AndroidViewModel {
      */
     private void updateTyping(List<Chat> chats) {
         for (Chat chat : chats) {
-            String otherId = chat.otherMemberId(myUid);
-            if (otherId == null) continue;
-
+            if (chat.getParticipants() == null) continue;
             String id = chat.getChatId();
-            long millis = chat.typingAtMillisOf(otherId);
-            Long previous = lastTypingMillis.put(id, millis);
-            if (previous == null) continue;
-
-            if (millis == 0) {
-                clearTyping(id);                 // người kia đã ngừng gõ
-            } else if (millis != previous) {
-                markTyping(id);                  // có lần gõ mới
+            // Nhóm: theo dõi từng thành viên, không chỉ người đầu tiên
+            for (String uid : chat.getParticipants()) {
+                if (uid.equals(myUid)) continue;
+                long millis = chat.typingAtMillisOf(uid);
+                Long previous = lastTypingMillis.put(id + "/" + uid, millis);
+                if (previous == null || millis == previous) continue;
+                if (millis == 0) clearTyping(id);
+                else markTyping(id);
             }
         }
     }
@@ -269,7 +273,7 @@ public class ChatsViewModel extends AndroidViewModel {
             }
 
             preview = text;
-            if (myUid.equals(last.getSenderId())) {
+            if (myUid.equals(last.getSenderId()) && !Message.TYPE_SYSTEM.equals(type)) {
                 preview = app.getString(R.string.chats_preview_you) + preview;
             }
             if (last.getTimestamp() != null) {
@@ -280,11 +284,15 @@ public class ChatsViewModel extends AndroidViewModel {
             time = chat.getUpdatedAt().toDate().getTime();
         }
 
+        // Chat đã khoá: không lộ tin cuối và trạng thái gõ
+        boolean locked = ChatLockManager.isLocked(app, myUid, chat.getChatId());
+        if (locked) preview = app.getString(R.string.chats_preview_locked);
+
         return new ChatItem(chat.getChatId(), otherId, name,
                 isGroup ? chat.getAvatarUrl() : other.getAvatarUrl(),
                 preview, time, chat.unreadFor(myUid),
                 isGroup,
-                typingChats.contains(chat.getChatId()));
+                !locked && typingChats.contains(chat.getChatId()));
     }
 
     @Override

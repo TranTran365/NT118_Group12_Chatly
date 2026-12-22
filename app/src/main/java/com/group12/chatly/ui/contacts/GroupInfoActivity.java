@@ -2,6 +2,7 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -12,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.widget.SwitchCompat;
 import com.group12.chatly.ui.profile.LockPinActivity;
 import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.ChatMuteManager;
 import com.group12.chatly.utils.PinManager;
 
 import androidx.appcompat.app.AlertDialog;
@@ -34,6 +36,8 @@ import com.group12.chatly.data.repository.ContactRepository;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 
@@ -48,6 +52,12 @@ public class GroupInfoActivity extends AppCompatActivity {
     private RecyclerView rvMembers;
     private ListenerRegistration chatListener;
     private boolean leaving;
+    private String myName = "?";
+    private String memberState;
+    private List<String> participants = new ArrayList<>();
+    private List<GroupInfoMembersAdapter.Item> currentItems = new ArrayList<>();
+    private final Set<String> selected = new HashSet<>();
+    private TextView btnRemove;
 
     private SwitchCompat swLock;
     private boolean updatingLockUi = false;
@@ -95,16 +105,46 @@ public class GroupInfoActivity extends AppCompatActivity {
         findViewById(R.id.btnGroupCall).setOnClickListener(v -> comingSoon());   // TODO Zego group call
         findViewById(R.id.btnGroupVideo).setOnClickListener(v -> comingSoon());  // TODO Zego group video
         findViewById(R.id.btnGroupMedia).setOnClickListener(v -> comingSoon());  // TODO màn media
-        findViewById(R.id.btnGroupAdd).setOnClickListener(v -> comingSoon());    // TODO addGroupMembers
+        findViewById(R.id.btnGroupAdd).setOnClickListener(v -> pickMembersToAdd());
+        btnRemove = findViewById(R.id.btnGroupRemove);
+        btnRemove.setOnClickListener(v -> confirmRemove());
+        if (myUid != null) {
+            ContactRepository.getInstance().getUsersByIds(Collections.singletonList(myUid),
+                    new AuthCallback<List<User>>() {
+                        @Override
+                        public void onSuccess(List<User> users) {
+                            if (!users.isEmpty() && users.get(0).getDisplayName() != null) {
+                                myName = users.get(0).getDisplayName();
+                            }
+                        }
+
+                        @Override
+                        public void onFailure(String errorMessage) { }
+                    });
+        }
+
+        SwitchCompat swNotify = findViewById(R.id.swGroupNotifications);
+        swNotify.setChecked(!ChatMuteManager.isMuted(this, myUid, chatId));
+        swNotify.setOnCheckedChangeListener((b, checked) ->
+                ChatMuteManager.setMuted(this, myUid, chatId, !checked));
         findViewById(R.id.btnGroupLeave).setOnClickListener(v -> confirmLeave());
-        // TODO: lưu swGroupNotifications / swGroupLock theo chat
 
         if (chatId == null) {
             bindHeader("hội cà phê");
             bindMembers(previewMembers(), true);
         } else {
             chatListener = ChatRepository.getInstance().listenForChat(chatId, (chat, fromCache) -> {
-                if (chat == null || leaving) return;
+                if (leaving) return;
+                // Bị xoá khỏi nhóm (hoặc mất quyền đọc) -> đóng màn
+                if (chat == null || !chat.getParticipants().contains(myUid)) {
+                    if (!fromCache) finish();
+                    return;
+                }
+                // Bỏ qua cập nhật typing/unread để không mất lựa chọn đang tick
+                String state = chat.getName() + chat.getParticipants() + chat.getAdminIds();
+                if (state.equals(memberState)) return;
+                memberState = state;
+                participants = new ArrayList<>(chat.getParticipants());
                 loadMembers(chat);
             });
         }
@@ -185,7 +225,15 @@ public class GroupInfoActivity extends AppCompatActivity {
     }
 
     private void bindMembers(List<GroupInfoMembersAdapter.Item> members, boolean viewerIsAdmin) {
-        rvMembers.setAdapter(new GroupInfoMembersAdapter(members, viewerIsAdmin, null));
+        currentItems = members;
+        selected.clear();
+        btnRemove.setVisibility(View.GONE);
+        rvMembers.setAdapter(new GroupInfoMembersAdapter(members, viewerIsAdmin, uids -> {
+            selected.clear();
+            selected.addAll(uids);
+            btnRemove.setVisibility(uids.isEmpty() ? View.GONE : View.VISIBLE);
+        }));
+        findViewById(R.id.btnGroupAdd).setVisibility(viewerIsAdmin ? View.VISIBLE : View.GONE);
         int n = members.size();
         ((TextView) findViewById(R.id.tvGroupInfoSubtitle)).setText(
                 getResources().getQuantityString(R.plurals.group_info_subtitle_people, n, n));
@@ -214,7 +262,9 @@ public class GroupInfoActivity extends AppCompatActivity {
     private void leaveGroup() {
         if (chatId == null || myUid == null) { finish(); return; } // preview
         leaving = true;
-        ChatRepository.getInstance().removeGroupMember(chatId, myUid, new AuthCallback<Void>() {
+        ChatRepository.getInstance().removeGroupMembers(chatId, myUid,
+                Collections.singletonList(myUid),
+                getString(R.string.group_system_left, myName), new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void r) {
                 Intent main = new Intent(GroupInfoActivity.this, MainActivity.class);
@@ -231,6 +281,96 @@ public class GroupInfoActivity extends AppCompatActivity {
         });
 
         ChatLockManager.setLocked(GroupInfoActivity.this, myUid, chatId, false);
+    }
+
+    private void confirmRemove() {
+        List<String> ids = new ArrayList<>(selected);
+        if (chatId == null || ids.isEmpty()) return;
+        List<String> names = new ArrayList<>();
+        for (GroupInfoMembersAdapter.Item item : currentItems) {
+            if (ids.contains(item.uid)) names.add(item.name);
+        }
+        String joined = TextUtils.join(", ", names);
+        new AlertDialog.Builder(this)
+                .setMessage(getString(R.string.group_remove_confirm, joined))
+                .setNegativeButton(R.string.group_info_cancel, null)
+                .setPositiveButton(R.string.group_remove, (d, w) ->
+                        ChatRepository.getInstance().removeGroupMembers(chatId, myUid, ids,
+                                getString(R.string.group_system_removed, myName, joined), toastOnError()))
+                .show();
+    }
+
+    /** Chọn trong số bạn bè chưa ở trong nhóm. */
+    private void pickMembersToAdd() {
+        if (chatId == null) return;
+        ContactRepository repo = ContactRepository.getInstance();
+        List<String> ids = new ArrayList<>();
+        // Đọc 1 lần cả 2 chiều của quan hệ bạn bè
+        repo.getFriendIds(myUid, new AuthCallback<List<String>>() {
+            @Override
+            public void onSuccess(List<String> friendIds) {
+                for (String id : friendIds) {
+                    if (!participants.contains(id)) ids.add(id);
+                }
+                repo.getUsersByIds(ids, new AuthCallback<List<User>>() {
+                    @Override
+                    public void onSuccess(List<User> users) {
+                        if (!isFinishing() && !isDestroyed()) showAddDialog(users);
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) { toast(errorMessage); }
+                });
+            }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        });
+    }
+
+    private void showAddDialog(List<User> users) {
+        if (users.isEmpty()) {
+            toast(getString(R.string.group_add_no_friends));
+            return;
+        }
+        String[] names = new String[users.size()];
+        boolean[] checked = new boolean[users.size()];
+        for (int i = 0; i < names.length; i++) {
+            String n = users.get(i).getDisplayName();
+            names[i] = n == null ? "?" : n;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.group_info_action_add)
+                .setMultiChoiceItems(names, checked, (d, which, on) -> checked[which] = on)
+                .setNegativeButton(R.string.group_info_cancel, null)
+                .setPositiveButton(R.string.group_add, (d, w) -> {
+                    List<String> newIds = new ArrayList<>();
+                    List<String> newNames = new ArrayList<>();
+                    for (int i = 0; i < checked.length; i++) {
+                        if (!checked[i]) continue;
+                        newIds.add(users.get(i).getUserId());
+                        newNames.add(names[i]);
+                    }
+                    if (newIds.isEmpty()) return;
+                    ChatRepository.getInstance().addGroupMembers(chatId, myUid, newIds,
+                            getString(R.string.group_system_added, myName, TextUtils.join(", ", newNames)),
+                            toastOnError());
+                })
+                .show();
+    }
+
+    private AuthCallback<Void> toastOnError() {
+        return new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) { }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        };
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     private void comingSoon() {

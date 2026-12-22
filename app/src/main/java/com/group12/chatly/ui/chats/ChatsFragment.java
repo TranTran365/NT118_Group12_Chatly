@@ -119,6 +119,12 @@ public class ChatsFragment extends Fragment {
         btnLetsYap.setOnClickListener(v -> openNewChat());
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (viewModel != null) viewModel.refresh();
+    }
+
     private void selectFilter(ChatsViewModel.Filter filter) {
         viewModel.setFilter(filter);
         renderFilterTabs(filter);

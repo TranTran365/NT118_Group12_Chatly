@@ -390,7 +390,10 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
             @Override
             public void onFailure(String errorMessage) {
-                Toast.makeText(ChatActivity.this, "Failed: " + errorMessage, Toast.LENGTH_SHORT).show();
+                boolean denied = errorMessage != null && errorMessage.contains("PERMISSION_DENIED");
+                Toast.makeText(ChatActivity.this, denied
+                        ? "You can't send messages in this chat" : "Failed: " + errorMessage,
+                        Toast.LENGTH_SHORT).show();
                 etMessage.setText(text);
                 etMessage.setSelection(text.length());
             }
@@ -450,6 +453,10 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private void listenChatState() {
         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
             if (isGroup) {
+                if (chat != null && !fromCache && !chat.getParticipants().contains(currentUserId)) {
+                    finish(); // vừa bị xoá khỏi nhóm
+                    return;
+                }
                 if (chat != null) {
                     bindGroupHeader(chat);
                     messageAdapter.setOtherReadAtMillis(minReadAtOfOthers(chat)); // ✓✓ khi TẤT CẢ đã đọc
@@ -636,7 +643,6 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     @Override
     protected void onResume() {
         super.onResume();
-        if (chatRepository != null) chatRepository.markAsRead(chatId, currentUserId);
         if (chatRepository != null && unlocked) chatRepository.markAsRead(chatId, currentUserId);
     }
 

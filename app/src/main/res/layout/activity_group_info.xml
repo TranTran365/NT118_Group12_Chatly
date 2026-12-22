@@ -205,6 +205,18 @@
                     tools:itemCount="4"
                     tools:listitem="@layout/item_group_info_member" />
 
+                <TextView
+                    android:id="@+id/btnGroupRemove"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:gravity="center"
+                    android:text="@string/group_remove"
+                    android:textColor="@color/surface_deep"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
                 <!-- Card cài đặt -->
                 <LinearLayout
                     android:layout_width="match_parent"

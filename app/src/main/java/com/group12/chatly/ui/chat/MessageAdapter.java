@@ -141,6 +141,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                     }
                 }
 
+                // Tin hệ thống: dòng chữ giữa màn hình, dùng chung layout với header ngày
+                if (Message.TYPE_SYSTEM.equals(msg.getType())) {
+                    displayList.add(new DisplayItem(VIEW_TYPE_DATE_HEADER, null, msg.getContent()));
+                    continue;
+                }
+
                 boolean isSent = msg.getSenderId() != null && msg.getSenderId().equals(currentUserId);
                 String msgType = msg.getType() != null ? msg.getType() : Message.TYPE_TEXT;
                 int type;

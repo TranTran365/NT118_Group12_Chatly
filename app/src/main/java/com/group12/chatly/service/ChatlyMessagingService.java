@@ -20,6 +20,9 @@ import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import com.group12.chatly.MainActivity;
 import com.group12.chatly.R;
+import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.ChatMuteManager;
 import com.group12.chatly.ui.chat.ChatActivity;
 
 import java.util.Map;
@@ -80,6 +83,19 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
             }
         }
 
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        String chatId = data == null ? null : data.get("chatId");
+        if (chatId == null && me != null && data != null && data.get("senderId") != null) {
+            chatId = ChatRepository.getDirectChatId(me.getUid(), data.get("senderId"));
+        }
+        if (me != null) {
+            if (ChatMuteManager.isMuted(this, me.getUid(), chatId)) return;
+            if (ChatLockManager.isLocked(this, me.getUid(), chatId)) {
+                title = getString(R.string.app_name);
+                body = getString(R.string.notification_locked_message);
+            }
+        }
+
         if (title != null || body != null) {
             showNotification(title != null ? title : "Chatly", body != null ? body : "", data);
         }
@@ -88,7 +104,12 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     private void showNotification(String title, String messageBody, Map<String, String> data) {
         Intent intent;
         String senderId = data != null ? data.get("senderId") : null;
-        if (senderId != null) {
+        String chatId = data != null ? data.get("chatId") : null;
+        if (ChatRepository.isGroupChatId(chatId)) {
+            intent = new Intent(this, ChatActivity.class);
+            intent.putExtra(ChatActivity.EXTRA_CHAT_ID, chatId);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        } else if (senderId != null) {
             intent = new Intent(this, ChatActivity.class);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, senderId);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, data.get("senderName"));

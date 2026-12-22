@@ -14,23 +14,127 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Quy tắc cho collection 'friendships'
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    // Chat 1-1 có id direct_{uidA}_{uidB}
+    function isDirect(chatId) { return chatId.matches('direct_[^_]+_[^_]+'); }
+    function inDirect(chatId) {
+      return isDirect(chatId) && (chatId.split('_')[1] == me() || chatId.split('_')[2] == me());
+    }
+    function chatDoc(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+    function isMember(chatId) {
+      return inDirect(chatId) || (!isDirect(chatId) && me() in chatDoc(chatId).participants);
+    }
+    function isBlockedPair(chatId) {
+      let key = chatId.split('_')[1] + '_' + chatId.split('_')[2];
+      let path = /databases/$(database)/documents/friendships/$(key);
+      return exists(path) && get(path).data.status == 'BLOCKED';
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
     match /friendships/{friendshipId} {
-      allow read, write: if request.auth != null;
+      function mine(d) { return d.requesterId == me() || d.receiverId == me(); }
+      function idMatches(d) {
+        return friendshipId == d.requesterId + '_' + d.receiverId
+            || friendshipId == d.receiverId + '_' + d.requesterId;
+      }
+
+      allow get: if signedIn() && (resource == null || mine(resource.data));
+      allow list: if signedIn() && mine(resource.data);
+
+      allow create: if signedIn()
+          && request.resource.data.requesterId == me()
+          && request.resource.data.receiverId != me()
+          && idMatches(request.resource.data)
+          && request.resource.data.status in ['PENDING', 'BLOCKED'];
+
+      allow update: if signedIn() && mine(resource.data) && (
+          // Chấp nhận: chỉ người nhận
+          (resource.data.status == 'PENDING'
+            && resource.data.receiverId == me()
+            && request.resource.data.status == 'ACCEPTED'
+            && changed().hasOnly(['status', 'updatedAt']))
+          ||
+          // Chặn: người chặn thành requesterId, không ghi đè block của người kia
+          (resource.data.status != 'BLOCKED'
+            && request.resource.data.status == 'BLOCKED'
+            && request.resource.data.requesterId == me()
+            && request.resource.data.receiverId != me()
+            && idMatches(request.resource.data))
+      );
+
+      allow delete: if signedIn() && mine(resource.data)
+          && (resource.data.status != 'BLOCKED' || resource.data.requesterId == me());
     }
 
-    // Quy tắc cho hội thoại và tin nhắn thời gian thực
     match /chats/{chatId} {
-      allow read, write: if request.auth != null;
+      allow get: if signedIn()
+          && (inDirect(chatId) || (resource != null && me() in resource.data.participants));
+      allow list: if signedIn() && me() in resource.data.participants;
+
+      allow create: if signedIn() && me() in request.resource.data.participants && (
+          (inDirect(chatId) && !isBlockedPair(chatId)
+            && request.resource.data.type == 'DIRECT'
+            && request.resource.data.participants.size() == 2
+            && request.resource.data.participants.hasAll([chatId.split('_')[1], chatId.split('_')[2]]))
+          ||
+          (chatId.matches('group_.*')
+            && request.resource.data.type == 'GROUP'
+            && me() in request.resource.data.adminIds)
+      );
+
+      allow update: if signedIn()
+          && request.resource.data.type == resource.data.type
+          && (
+            (inDirect(chatId)
+              && (!isBlockedPair(chatId) || !changed().hasAny(['lastMessage']))
+              && request.resource.data.participants.size() == 2
+              && request.resource.data.participants.hasAll([chatId.split('_')[1], chatId.split('_')[2]]))
+            ||
+            (resource.data.type == 'GROUP' && me() in resource.data.participants && (
+              me() in resource.data.adminIds
+              // Thành viên thường: chỉ cập nhật trạng thái chat
+              || changed().hasOnly(['lastMessage', 'updatedAt', 'unreadCount', 'lastReadAt', 'typingAt'])
+              // hoặc tự rời nhóm (chỉ gỡ chính mình)
+              || (changed().hasOnly(['lastMessage', 'updatedAt', 'participants', 'adminIds'])
+                  && !(me() in request.resource.data.participants)
+                  && request.resource.data.participants.size() == resource.data.participants.size() - 1
+                  && resource.data.participants.hasAll(request.resource.data.participants)
+                  && request.resource.data.adminIds == resource.data.adminIds)
+            ))
+          );
+
+      allow delete: if false;
 
       match /messages/{messageId} {
-        allow read, write: if request.auth != null;
+        allow read: if signedIn() && isMember(chatId);
+
+        allow create: if signedIn() && isMember(chatId)
+            && request.resource.data.senderId == me()
+            && (!isDirect(chatId) || !isBlockedPair(chatId));
+
+        // Người gửi: thu hồi/xoá. Người khác: chỉ đã đọc và reaction
+        allow update: if signedIn() && isMember(chatId)
+            && (resource.data.senderId == me() || changed().hasOnly(['readBy', 'reactions']))
+            && request.resource.data.senderId == resource.data.senderId;
+
+        allow delete: if false;
       }
     }
 
-    // Quy tắc cho phòng gọi tín hiệu (Audio / Video Call Signaling)
     match /call_rooms/{callId} {
-      allow read, write: if request.auth != null;
+      allow get: if signedIn() && (resource == null
+          || resource.data.callerId == me() || resource.data.receiverId == me());
+      allow list: if signedIn()
+          && (resource.data.callerId == me() || resource.data.receiverId == me());
+      allow create: if signedIn() && request.resource.data.callerId == me();
+      allow update: if signedIn()
+          && (resource.data.callerId == me() || resource.data.receiverId == me())
+          && changed().hasOnly(['callStatus', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Friendship;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.ContactRepository;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
@@ -31,6 +32,7 @@ import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.ui.profile.LockPinActivity;
 import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.ChatMuteManager;
 import com.group12.chatly.utils.PinManager;
 
 public class FriendProfileActivity extends AppCompatActivity
@@ -124,6 +126,10 @@ public class FriendProfileActivity extends AppCompatActivity
         View cardLock = findViewById(R.id.cardFriendLock);
         cardLock.setVisibility(chatId == null || blocked ? View.GONE : View.VISIBLE);
         swLock = findViewById(R.id.swFriendLock);
+        SwitchCompat swNotify = findViewById(R.id.swFriendNotifications);
+        swNotify.setChecked(!ChatMuteManager.isMuted(this, myUid, chatId));
+        swNotify.setOnCheckedChangeListener((b, checked) ->
+                ChatMuteManager.setMuted(this, myUid, chatId, !checked));
         refreshLockSwitch();
         swLock.setOnCheckedChangeListener((b, checked) -> {
             if (updatingLockUi || chatId == null) return;
@@ -138,7 +144,24 @@ public class FriendProfileActivity extends AppCompatActivity
             }
         });
 
-        if (blocked) applyBlockedState();
+        if (blocked) {
+            applyBlockedState();
+        } else if (myUid != null && friendUid != null) {
+            // Mở từ chat/danh bạ: tự kiểm tra mình đã chặn người này chưa
+            ContactRepository.getInstance().getFriendship(myUid, friendUid, new AuthCallback<Friendship>() {
+                @Override
+                public void onSuccess(Friendship f) {
+                    if (f != null && Friendship.STATUS_BLOCKED.equals(f.getStatus())
+                            && myUid.equals(f.getRequesterId()) && !isFinishing()) {
+                        cardLock.setVisibility(View.GONE);
+                        applyBlockedState();
+                    }
+                }
+
+                @Override
+                public void onFailure(String errorMessage) { }
+            });
+        }
 
         setupInsets();
     }
@@ -213,13 +236,28 @@ public class FriendProfileActivity extends AppCompatActivity
 
     @Override
     public void onBlockConfirmed() {
-        // TODO: chờ Backend thêm blockUser(), xong thì finish() để về danh bạ
-        Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show();
+        if (myUid == null || TextUtils.isEmpty(friendUid)) return;
+        ContactRepository.getInstance().blockUser(myUid, friendUid, closeOnDone());
     }
 
     @Override
     public void onUnblockConfirmed() {
-        // TODO: chờ Backend thêm unblock, xong thì finish() để về blocked_list
+        if (myUid == null || TextUtils.isEmpty(friendUid)) return;
+        ContactRepository.getInstance().unblockUser(myUid, friendUid, closeOnDone());
+    }
+
+    private AuthCallback<Void> closeOnDone() {
+        return new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                finish();
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                Toast.makeText(FriendProfileActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        };
     }
 
     @Override

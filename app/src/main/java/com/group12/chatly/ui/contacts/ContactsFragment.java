@@ -295,8 +295,18 @@ public class ContactsFragment extends Fragment
 
     @Override
     public void onBlockConfirmed() {
-        // TODO: chờ Backend thêm blockUser()
-        Toast.makeText(requireContext(), "Coming soon", Toast.LENGTH_SHORT).show();
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me == null || pendingContact == null) return;
+        ContactRepository.getInstance().blockUser(me.getUid(), pendingContact.getUserId(),
+                new AuthCallback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) { } // listener realtime tự bỏ khỏi danh bạ
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        if (isAdded()) Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     @Override

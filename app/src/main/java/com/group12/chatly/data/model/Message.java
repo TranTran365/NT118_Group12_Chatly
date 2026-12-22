@@ -17,6 +17,7 @@ public class Message implements Serializable {
     public static final String TYPE_VOICE = "VOICE";
     public static final String TYPE_FILE = "FILE";
     public static final String TYPE_LOCATION = "LOCATION";
+    public static final String TYPE_SYSTEM = "SYSTEM";
 
     private String messageId;
     private String chatId;
