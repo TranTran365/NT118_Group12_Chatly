@@ -427,6 +427,7 @@ public class AuthRepository {
      */
     public void logout() {
         updateOnlineStatus(false);
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
         firebaseAuth.signOut();
     }
 

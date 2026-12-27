@@ -7,7 +7,6 @@ import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import android.content.Intent; // đã có
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.widget.SwitchCompat;
@@ -60,6 +59,10 @@ public class GroupInfoActivity extends AppCompatActivity {
     private TextView btnRemove;
 
     private SwitchCompat swLock;
+
+    private final androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> photoPicker =
+            com.group12.chatly.multimedia.MediaPickerHelper.registerSingleImagePicker(this, this::changePhoto);
+
     private boolean updatingLockUi = false;
 
     // Bật: chưa có PIN thì đặt PIN (màn cũ của App lock), đặt xong mới khoá
@@ -101,10 +104,12 @@ public class GroupInfoActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btnGroupInfoBack).setOnClickListener(v -> finish());
-        findViewById(R.id.btnGroupInfoMore).setOnClickListener(v -> comingSoon());
+        findViewById(R.id.btnGroupInfoMore).setOnClickListener(v -> showMore());
         findViewById(R.id.btnGroupCall).setOnClickListener(v -> comingSoon());   // TODO Zego group call
         findViewById(R.id.btnGroupVideo).setOnClickListener(v -> comingSoon());  // TODO Zego group video
-        findViewById(R.id.btnGroupMedia).setOnClickListener(v -> comingSoon());  // TODO màn media
+        findViewById(R.id.btnGroupMedia).setOnClickListener(v -> startActivity(
+                new Intent(this, com.group12.chatly.ui.chat.ChatMediaGalleryActivity.class)
+                        .putExtra("extra_chat_id", chatId)));
         findViewById(R.id.btnGroupAdd).setOnClickListener(v -> pickMembersToAdd());
         btnRemove = findViewById(R.id.btnGroupRemove);
         btnRemove.setOnClickListener(v -> confirmRemove());
@@ -154,6 +159,8 @@ public class GroupInfoActivity extends AppCompatActivity {
                             });
                 }
 
+                groupName = chat.getName() == null ? "" : chat.getName();
+
                 // Bỏ qua cập nhật typing/unread để không mất lựa chọn đang tick
                 String state = chat.getName() + chat.getParticipants() + chat.getAdminIds();
                 if (state.equals(memberState)) return;
@@ -179,6 +186,51 @@ public class GroupInfoActivity extends AppCompatActivity {
     protected void onDestroy() {
         if (chatListener != null) chatListener.remove();
         super.onDestroy();
+    }
+
+    private void showMore() {
+        String[] options = {"Rename group", "Change photo"};
+        new AlertDialog.Builder(this).setItems(options, (d, which) -> {
+            if (which == 0) {
+                renameGroup();
+            } else {
+                photoPicker.launch(new androidx.activity.result.PickVisualMediaRequest.Builder()
+                        .setMediaType(androidx.activity.result.contract.ActivityResultContracts
+                                .PickVisualMedia.ImageOnly.INSTANCE).build());
+            }
+        }).show();
+    }
+
+    private void renameGroup() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine();
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(50)});
+        input.setText(groupName);
+        new AlertDialog.Builder(this)
+                .setTitle("Rename group")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.isEmpty() && !name.equals(groupName)) {
+                        ChatRepository.getInstance().updateGroupName(chatId, name, toastOnError());
+                    }
+                })
+                .show();
+    }
+
+    private void changePhoto(android.net.Uri uri) {
+        if (chatId == null) return;
+        toast("Uploading photo...");
+        com.group12.chatly.data.repository.StorageRepository.getInstance().uploadChatMedia(
+                chatId, uri, "avatar", "group_" + System.currentTimeMillis() + ".jpg",
+                new com.group12.chatly.data.repository.StorageCallback<String>() {
+                    @Override public void onProgress(int p) { }
+                    @Override public void onSuccess(String url) {
+                        ChatRepository.getInstance().updateGroupAvatar(chatId, url, toastOnError());
+                    }
+                    @Override public void onFailure(String e) { toast(e); }
+                });
     }
 
     private void loadMembers(Chat chat) {
@@ -248,6 +300,7 @@ public class GroupInfoActivity extends AppCompatActivity {
             btnRemove.setVisibility(uids.isEmpty() ? View.GONE : View.VISIBLE);
         }));
         findViewById(R.id.btnGroupAdd).setVisibility(viewerIsAdmin ? View.VISIBLE : View.GONE);
+
         int n = members.size();
         ((TextView) findViewById(R.id.tvGroupInfoSubtitle)).setText(
                 getResources().getQuantityString(R.plurals.group_info_subtitle_people, n, n));

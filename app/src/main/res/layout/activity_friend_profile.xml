@@ -233,6 +233,15 @@
                 android:textSize="14sp"
                 tools:text="a friend since october 2026" />
 
+            <TextView
+                android:id="@+id/btnFriendMedia"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:text="Media &amp; files"
+                android:textColor="@color/surface_deep"
+                android:textStyle="bold" />
+
             <!-- Privacy -->
             <LinearLayout
                 android:id="@+id/cardFriendLock"

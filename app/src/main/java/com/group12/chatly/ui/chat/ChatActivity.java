@@ -75,6 +75,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private boolean isGroup;
     private String chatId;
 
+    public static volatile String activeChatId;
+
     private boolean targetOnline;
 
     private RecyclerView rcvMessages;
@@ -664,12 +666,14 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     protected void onResume() {
         super.onResume();
         if (chatRepository != null && unlocked) chatRepository.markAsRead(chatId, currentUserId);
+        activeChatId = chatId;
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         stopTyping(); // rời màn hình là tắt "đang gõ"
+        activeChatId = null;
     }
 
     @Override

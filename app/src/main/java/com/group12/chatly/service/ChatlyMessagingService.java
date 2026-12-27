@@ -88,6 +88,7 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
         if (chatId == null && me != null && data != null && data.get("senderId") != null) {
             chatId = ChatRepository.getDirectChatId(me.getUid(), data.get("senderId"));
         }
+        if (chatId != null && chatId.equals(ChatActivity.activeChatId)) return;
         if (me != null) {
             if (ChatMuteManager.isMuted(this, me.getUid(), chatId)) return;
             if (ChatLockManager.isLocked(this, me.getUid(), chatId)) {

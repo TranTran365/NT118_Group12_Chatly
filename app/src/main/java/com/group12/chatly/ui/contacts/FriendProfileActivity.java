@@ -126,6 +126,16 @@ public class FriendProfileActivity extends AppCompatActivity
         View cardLock = findViewById(R.id.cardFriendLock);
         cardLock.setVisibility(chatId == null || blocked ? View.GONE : View.VISIBLE);
         swLock = findViewById(R.id.swFriendLock);
+        View btnMedia = findViewById(R.id.btnFriendMedia);
+        btnMedia.setVisibility(chatId == null ? View.GONE : View.VISIBLE);
+        btnMedia.setOnClickListener(v -> {
+            if (ChatLockManager.isLocked(this, myUid, chatId)) {
+                Toast.makeText(this, "This chat is locked", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startActivity(new Intent(this, com.group12.chatly.ui.chat.ChatMediaGalleryActivity.class)
+                    .putExtra("extra_chat_id", chatId));
+        });
         SwitchCompat swNotify = findViewById(R.id.swFriendNotifications);
         swNotify.setChecked(!ChatMuteManager.isMuted(this, myUid, chatId));
         swNotify.setOnCheckedChangeListener((b, checked) ->
@@ -198,6 +208,7 @@ public class FriendProfileActivity extends AppCompatActivity
 
     /** Frame friend_profile_blocked: avatar trơn, nút mờ, thay block/remove bằng unblock. */
     private void applyBlockedState() {
+        findViewById(R.id.btnFriendMedia).setVisibility(View.GONE);
         int muted = ContextCompat.getColor(this, R.color.friend_blocked_muted);
 
         ((TextView) findViewById(R.id.tvFriendTagline)).setText(R.string.blocked_people_tagline);
