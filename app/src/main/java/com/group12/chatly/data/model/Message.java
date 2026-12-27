@@ -65,6 +65,17 @@ public class Message implements Serializable {
         return m;
     }
 
+    /** Creates a message whose timestamp will be assigned by Firestore on send. */
+    public static Message newAttachment(String chatId, String senderId, String receiverId,
+                                        String type, String content, Map<String, Object> metadata) {
+        Message message = newText(senderId, "", "", content);
+        message.chatId = chatId;
+        message.receiverId = receiverId;
+        message.type = type;
+        message.fileMetaData = metadata == null ? new HashMap<>() : new HashMap<>(metadata);
+        return message;
+    }
+
     public String getMessageId() { return messageId; }
     public void setMessageId(String messageId) { this.messageId = messageId; }
     public String getChatId() { return chatId; }

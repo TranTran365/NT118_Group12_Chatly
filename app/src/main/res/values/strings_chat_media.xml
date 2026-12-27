@@ -1,0 +1,23 @@
+<resources>
+    <string name="chat_media_camera_permission">Allow camera access to take a photo.</string>
+    <string name="chat_media_audio_permission">Allow microphone access to record a voice message.</string>
+    <string name="chat_media_location_permission">Allow location access to share your location.</string>
+    <string name="chat_media_camera_failed">Could not open the camera.</string>
+    <string name="chat_media_upload_started">Preparing and uploading attachment…</string>
+    <string name="chat_media_upload_failed">Could not upload the attachment. Please try again.</string>
+    <string name="chat_media_retry">Retry</string>
+    <string name="chat_media_send_failed">Upload finished, but the message could not be sent.</string>
+    <string name="chat_media_sent">Message sent.</string>
+    <string name="chat_media_unsupported">This item is not a supported photo or video.</string>
+    <string name="chat_media_too_large">Choose a file smaller than 50 MB.</string>
+    <string name="chat_media_image_failed">Could not process this image.</string>
+    <string name="chat_media_record_failed">Could not record audio. Please try again.</string>
+    <string name="chat_media_play_failed">Could not play this voice message.</string>
+    <string name="chat_media_location_fetching">Finding your location…</string>
+    <string name="chat_media_location_failed">Could not obtain or open this location.</string>
+    <string name="chat_media_location_confirm_title">Share your location?</string>
+    <string name="chat_media_location_confirm">Coordinates: %1$s\nEstimated accuracy: %2$d m</string>
+    <string name="chat_media_location_send">Share</string>
+    <string name="chat_media_no_app">No app is available to open this item.</string>
+    <string name="chat_media_call_unavailable">Calling is not configured yet.</string>
+</resources>

@@ -37,7 +37,7 @@ public final class ZegoConfig {
                 && currentAppId != 1234567890L
                 && currentAppSign != null
                 && !currentAppSign.equals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-                && currentAppSign.length() == 64;
+                && currentAppSign.matches("[0-9a-fA-F]{64}");
     }
 
     public static synchronized void resetToDefault() {

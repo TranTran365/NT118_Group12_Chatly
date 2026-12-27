@@ -2,7 +2,6 @@ package com.group12.chatly.ui.chat;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,7 +32,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.Message;
-import com.group12.chatly.ui.media.MediaViewerActivity;
 
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
@@ -67,6 +65,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private View btnScrollBottom;
 
     private MessageAdapter messageAdapter;
+    private ChatMediaController mediaController;
     private ChatRepository chatRepository;
     private ListenerRegistration messageListenerRegistration;
     private ListenerRegistration chatListenerRegistration;
@@ -130,6 +129,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
         initViews();
         setupRecyclerView();
+        mediaController = new ChatMediaController(this, savedInstanceState, chatId, currentUserId,
+                targetUserId, chatRepository, messageAdapter);
         setupListeners();
         listenMessages();
         listenChatState();
@@ -139,6 +140,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
             public void handleOnBackPressed() {
                 if (emojiPicker != null && emojiPicker.isShowing()) {
                     emojiPicker.hide();
+                } else if (mediaController != null && mediaController.cancelRecording()) {
+                    // The recording was discarded.
                 } else {
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
@@ -238,12 +241,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                         .show(getSupportFragmentManager(), MessageActionsDialogFragment.TAG));
 
         messageAdapter.setOnMediaClickListener(message -> {
-            Intent intent = new Intent(ChatActivity.this, MediaViewerActivity.class);
-            intent.putExtra(MediaViewerActivity.EXTRA_MEDIA_URL, message.getContent());
-            intent.putExtra(MediaViewerActivity.EXTRA_MEDIA_TYPE, message.getType());
-            intent.putExtra(MediaViewerActivity.EXTRA_MEDIA_TITLE,
-                    message.getCaption() != null ? message.getCaption() : getString(R.string.chat_media_title));
-            startActivity(intent);
+            if (mediaController != null) mediaController.onMediaClick(message);
         });
 
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
@@ -280,6 +278,12 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
+
+        // The call SDK still requires project credentials and an authenticated service lifecycle.
+        findViewById(R.id.btnCallVoice).setOnClickListener(v ->
+                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnCallVideo).setOnClickListener(v ->
+                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
 
         findViewById(R.id.btnEmoji).setOnClickListener(v -> toggleEmojiPicker());
         etMessage.setOnClickListener(v -> {
@@ -472,7 +476,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     @Override
     protected void onResume() {
         super.onResume();
-        chatRepository.markAsRead(chatId, currentUserId);
+        if (chatRepository != null) chatRepository.markAsRead(chatId, currentUserId);
     }
 
     @Override
@@ -482,7 +486,20 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     }
 
     @Override
+    protected void onStop() {
+        if (mediaController != null) mediaController.onStop();
+        super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        if (mediaController != null) mediaController.saveState(outState);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (mediaController != null) mediaController.onDestroy();
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         if (messageListenerRegistration != null) {
@@ -495,7 +512,6 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     @Override
     public void onAttachmentOption(AttachmentBottomSheet.Option option) {
-        // TODO: nối với MediaPickerHelper / ghi âm / vị trí
-        Toast.makeText(this, option.name(), Toast.LENGTH_SHORT).show();
+        if (mediaController != null) mediaController.onAttachmentOption(option);
     }
 }

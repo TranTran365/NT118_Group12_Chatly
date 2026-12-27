@@ -25,7 +25,7 @@ public final class ZegoCallHelper {
      * Initializes ZegoUIKitPrebuiltCallService for the logged-in user.
      */
     public static void initZegoCallService(Application application, String userId, String userName) {
-        if (application == null || userId == null || userName == null) {
+        if (application == null || userId == null || userName == null || !ZegoConfig.isConfigured()) {
             Log.w(TAG, "Cannot init ZegoCallService: invalid arguments");
             return;
         }

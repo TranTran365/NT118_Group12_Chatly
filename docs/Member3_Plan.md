@@ -3,7 +3,9 @@
 > **Dự án:** Chatly - Ứng dụng Giao tiếp Trực tuyến Đa phương tiện  
 > **Môn học:** Phát triển ứng dụng trên thiết bị di động (NT118) - Nhóm 12  
 > **Phụ trách:** Thành viên 3 (**Multimedia Lead**)  
-> **Nền tảng:** Java Android (Min SDK 24 - Target SDK 34), Firebase, ZegoCloud UIKit, Google Maps SDK  
+> **Nền tảng:** Java Android (Min SDK 26 - Target SDK 36), Firebase, ZegoCloud UIKit, Google Maps SDK
+
+> **Trạng thái mới nhất 05/12/2026:** Xem [báo cáo tiến độ multimedia](Multimedia_Progress.md). Các mốc ghi ngày 02/11 bên dưới là ảnh chụp lịch sử và không phản ánh toàn bộ source hiện tại.
 
 ---
 
@@ -12,10 +14,10 @@
 Thành viên 3 chịu trách nhiệm toàn bộ các tính năng liên quan đến **Đa phương tiện (Multimedia)**, **Tương tác phần cứng & Ngoại vi (Hardware / Sensors)**, **Quyền hạn (Permissions)** và **Hệ thống Cuộc gọi thời gian thực (Call RTC)**:
 
 1. **Quản lý Quyền truy cập (Runtime Permissions):** Xử lý luồng xin quyền thông minh cho Camera, Micro, Vị trí và Bộ nhớ (tương thích Android 7.0 đến Android 14).
-2. **Hình ảnh & Media:** Tích hợp Photo Picker API chuẩn Android 13+, nén ảnh trước khi đẩy lên Firebase Storage, hỗ trợ trình xem ảnh/video.
-3. **Tin nhắn thoại (Voice Message):** Xử lý ghi âm giọng nói chất lượng cao (`.m4a`/`AAC`) kèm hiệu ứng sóng âm (Waveform) và trình phát audio.
-4. **Chia sẻ Vị trí (Location Sharing):** Tích hợp Google Play Services Location (`FusedLocationProviderClient`) và Google Maps SDK để lấy/hiển thị tọa độ trực quan.
-5. **Hệ thống Gọi Audio / Video Call:** Tích hợp **ZegoCloud Call Kit / UIKit** cho cuộc gọi thoại và video 1-1 thời gian thực, quản lý trạng thái thiết bị (Mic, Loa ngoài, Camera trước/sau) và ngắt kết nối an toàn.
+2. **Hình ảnh & Media:** Đã nối Photo Picker, camera, nén ảnh, upload và viewer vào chat; cần kiểm thử thiết bị.
+3. **Tin nhắn thoại (Voice Message):** Đã nối recorder/player (`.m4a`/`AAC`), upload và message; cần kiểm thử thiết bị.
+4. **Chia sẻ Vị trí (Location Sharing):** Đã nối lấy, xác nhận, gửi và mở tọa độ; cần kiểm thử và cấu hình Maps nếu dùng viewer nội bộ.
+5. **Hệ thống Gọi Audio / Video Call:** Có helper và UI nền **ZegoCloud Call Kit / UIKit**; credential, lifecycle và kiểm thử thực tế còn thiếu.
 6. **Tối ưu hóa & Quản lý Bộ nhớ đệm (Cache Management):** Dọn dẹp tệp ghi âm/ảnh tạm, ngăn ngừa rò rỉ bộ nhớ (Memory Leak) khi gọi video/xem media.
 
 ---
@@ -57,51 +59,53 @@ graph TD
 
 ## 3. Lộ trình Thực hiện Chi tiết theo 8 Tuần (Milestones)
 
+> **Cập nhật trạng thái: 02/11/2026.** `[x]` chỉ dùng cho phần đã có mã nguồn tương ứng. `🟡` là helper/khung chưa tích hợp end-to-end; `⏳` là chưa triển khai hoặc chưa được kiểm thử thực tế.
+
 ### **Tuần 1: Khởi Tạo & Cấu Hình Môi Trường Multimedia**
-* [x] Đăng ký tài khoản và tạo App trên **ZegoCloud Admin Console**, lấy `AppID` và `AppSign`.
-* [x] Đăng ký **Google Cloud Console**, tạo API Key cho **Maps SDK for Android** và **Places API**.
-* [x] Thêm các dependency vào `app/build.gradle` (ZegoCloud, Play Services Location, Maps SDK, Glide, PhotoView, Emoji2).
-* [x] Khai báo đầy đủ Permissions trong `AndroidManifest.xml`:
+* 🟡 Có ZegoCloud helper/config, nhưng AppID/AppSign trong source vẫn là giá trị mẫu; chưa xác nhận cuộc gọi thật.
+* 🟡 Manifest đã khai báo Google Maps metadata, nhưng API key vẫn là placeholder; chưa xác nhận Maps API trên thiết bị.
+* ✅ Thêm các dependency vào `app/build.gradle` (ZegoCloud, Play Services Location, Maps SDK, Glide, PhotoView, Emoji2).
+* ✅ Khai báo permissions trong `AndroidManifest.xml`:
   * `RECORD_AUDIO`, `CAMERA`, `MODIFY_AUDIO_SETTINGS`
   * `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`
   * `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (Android 13+)
-* [x] Viết lớp tiện ích `PermissionHelper.java` để tái sử dụng việc kiểm tra và xin quyền ở các Activity/Fragment.
+* ✅ Viết lớp tiện ích `PermissionHelper.java` để kiểm tra quyền; luồng xin quyền cần được tích hợp vào từng màn hình sử dụng phần cứng.
 
 ---
 
 ### **Tuần 2 & 3: Increment 1 - Hỗ Trợ Avatar, Sticker & Xử Lý Ảnh Cơ Bản**
-* [x] **Avatar Picker:** Xây dựng phương thức chọn ảnh đại diện từ Gallery bằng Photo Picker (`MediaPickerHelper.java`).
-* [x] **Nén ảnh:** Viết `ImageUtils.java` / `ImageCompressor.java` để resize và nén ảnh (JPEG format, quality 75-80%) trước khi upload để tiết kiệm dung lượng Firebase Storage.
-* [x] **Sticker / Emoji:** Tích hợp EmojiCompat hoặc bàn phím Emoji vào Chat Input bar, hỗ trợ UI Lead hoàn thiện giao diện chat cơ bản (`EmojiHelper.java`).
-* [x] Phối hợp với Backend Lead kiểm thử upload avatar lên Firebase Storage path: `/users/{userId}/avatar.jpg`.
+* ✅ **Avatar Picker:** Có phương thức chọn ảnh bằng Photo Picker (`MediaPickerHelper.java`); chưa upload profile.
+* ✅ **Nén ảnh:** Có `ImageUtils.java` / `ImageCompressor.java`; chưa nối vào upload Firebase Storage.
+* 🟡 **Sticker / Emoji:** Có `EmojiHelper.java`/EmojiCompat; Chat Input bar chưa có vì ChatActivity chưa triển khai.
+* ⏳ Chưa có luồng upload avatar lên Firebase Storage path: `/users/{userId}/avatar.jpg`.
 
 ---
 
 ### **Tuần 4 & 5: Increment 2 (Trọng Tâm) - Đa Phương Tiện Toàn Diện**
 
 #### **1. Module Gửi Hình Ảnh & Video (Media Sharing)**
-* [x] Triển khai `ActivityResultContracts.PickMultipleVisualMedia` cho phép chọn cùng lúc nhiều ảnh/video (`MediaPickerHelper.java`).
-* [x] Viết hàm đọc metadata của tệp (dung lượng `fileSize`, định dạng `mimeType`, tên tệp gốc, thời lượng `durationMs` trong `FileUtils.java`).
-* [x] Hỗ trợ quay video/chụp ảnh nhanh qua Camera Intent hoặc CameraX (tạo URI an toàn qua `FileProvider`).
-* [x] Tạo `MediaViewerActivity` để xem toàn màn hình hình ảnh (hỗ trợ zoom bằng `PhotoView`) và video (`VideoView`).
+* ✅ Có `ActivityResultContracts.PickMultipleVisualMedia` trong `MediaPickerHelper.java`; chưa gửi kết quả vào chat.
+* ✅ Có đọc metadata tệp trong `FileUtils.java`.
+* 🟡 Có tạo URI an toàn qua `FileProvider`; luồng Camera/CameraX hoàn chỉnh chưa có.
+* ✅ Có `MediaViewerActivity` cho ảnh/video; chưa được gọi từ message UI.
 
 #### **2. Module Tin Nhắn Thoại (Voice Messaging)**
-* [x] Xây dựng `VoiceRecorderManager.java`:
+* ✅ Xây dựng `VoiceRecorderManager.java`:
   * Thiết lập audio source: `MediaRecorder.AudioSource.MIC`.
   * Output format: `MediaRecorder.OutputFormat.MPEG_4`.
   * Audio Encoder: `MediaRecorder.AudioEncoder.AAC`, Sample Rate 44100Hz, Bitrate 128kbps.
   * Xuất file tạm `.m4a` vào `context.getCacheDir()`.
-* [x] Xử lý sự kiện ghi âm: Giữ nút để ghi âm (Hold to record), hủy nếu thời lượng < 1 giây hoặc vuốt sang trái (Slide to cancel), polling amplitude cho waveform.
-* [x] Xây dựng `VoicePlayerManager.java`:
+* 🟡 Có API xử lý thời lượng tối thiểu/tối đa, hủy và polling amplitude; Hold/Slide UI chưa được nối.
+* ✅ Xây dựng `VoicePlayerManager.java`:
   * Quản lý `MediaPlayer` phát file âm thanh từ URL hoặc file cục bộ.
   * Cập nhật thanh tiến trình (Seekbar/Waveform) thời gian thực theo tiến độ phát `getCurrentPosition()`.
   * Tự động dừng phát voice cũ khi bấm nghe voice mới hoặc khi thoát màn hình.
 
 #### **3. Module Chia Sẻ Vị Trí (Location Sharing)**
-* [x] Xây dựng `LocationHelper.java`:
+* ✅ Xây dựng `LocationHelper.java`:
   * Kiểm tra GPS đã bật chưa (`LocationManager.isProviderEnabled`).
   * Sử dụng `FusedLocationProviderClient.getCurrentLocation()` để lấy vị trí `Latitude`, `Longitude` với độ chính xác cao (`PRIORITY_HIGH_ACCURACY`).
-* [x] Tích hợp Google Maps Preview:
+* 🟡 Tích hợp Google Maps Preview:
   * Hiển thị thumbnail bản đồ tĩnh hoặc MapView mini trong tin nhắn chat.
   * Bấm vào tin nhắn vị trí -> mở màn hình `LocationViewerActivity` (hiển thị Google Maps với Marker và nút mở điều hướng Google Maps).
 
@@ -110,25 +114,25 @@ graph TD
 ### **Tuần 6: Increment 3 (Trọng Tâm) - Tích Hợp Cuộc Gọi ZegoCloud (Call System)**
 
 #### **1. Cấu hình & Tích hợp ZegoCloud Call Kit**
-* [x] Khởi tạo `ZegoUIKitPrebuiltCallService.init()` trong `ChatlyApp.java` ngay sau khi người dùng đăng nhập thành công.
-* [x] Xây dựng nút gọi thoại (Audio Call) và nút gọi video (Video Call) trên thanh ActionBar của `ChatActivity`.
-* [x] Cấu hình `ZegoSendCallInvitationButton` để gửi lời mời gọi đến đối phương (1-1 Call).
-* [x] Xử lý màn hình nhận cuộc gọi đến (Incoming Call Dialog / Notification full-screen).
+* 🟡 Có `ZegoCallHelper` và method khởi tạo service; chưa xác nhận khởi tạo với credential thật sau đăng nhập.
+* ⏳ Chưa có `ChatActivity` và nút gọi thoại/video tích hợp vào luồng chat.
+* 🟡 Helper có method cấu hình `ZegoSendCallInvitationButton`; chưa có màn hình sử dụng thực tế.
+* ⏳ Chưa có luồng kiểm thử incoming call/notification end-to-end.
 
 #### **2. Tùy biến Giao diện & Điều khiển Cuộc gọi (Call Controls)**
-* [x] Cấu hình giao diện gọi: Nút tắt/bật Micro (Mute), Nút chuyển Loa trong / Loa ngoài (Speaker), Nút đổi Camera trước/sau, Nút ngắt cuộc gọi.
-* [x] Xử lý sự kiện kết thúc cuộc gọi (Call Ended / Call Declined / Busy / Timeout) và ghi log tin nhắn cuộc gọi vào phòng chat (vd: *"Cuộc gọi thoại: 03:45"* hoặc *"Cuộc gọi nhỡ"*).
-* [x] Đảm bảo giải phóng tài nguyên Camera & Micro khi kết thúc cuộc gọi hoặc khi ứng dụng chuyển background.
+* ⏳ Chưa tích hợp/kiểm thử các nút điều khiển cuộc gọi trong UI.
+* ⏳ Chưa có call log trong phòng chat và chưa có ChatRepository để ghi log.
+* 🟡 Zego helper có uninitialize; cần kiểm thử lifecycle Camera/Micro trên thiết bị thật.
 
 ---
 
 ### **Tuần 7 & 8: Hoàn Thiện, Tối Ưu Bộ Nhớ & Đóng Gói QC**
-* [x] **Quản lý Bộ nhớ đệm (Cache Cleaning):** Tự động dọn dẹp các file `.m4a` và `.jpg` tạm trong `cacheDir` sau khi hoàn tất upload lên Firebase Storage (`FileUtils.cleanupOldTempFiles`).
-* [x] **Kiểm thử Quyền hạn:** Test luồng người dùng từ chối cấp quyền (Permission Denied / Don't Ask Again) và hiển thị Dialog hướng dẫn mở Settings thay vì bị crash.
-* [x] **Kiểm thử Ngoại lệ mạng & Phần cứng:**
+* 🟡 **Quản lý Bộ nhớ đệm:** Có `FileUtils.cleanupOldTempFiles` và dọn cache khi app khởi động; chưa nối với callback upload vì Storage upload chưa có.
+* ⏳ **Kiểm thử Quyền hạn:** Có helper; chưa có bằng chứng kiểm thử đầy đủ trên thiết bị với Permission Denied/Don't Ask Again.
+* ⏳ **Kiểm thử Ngoại lệ mạng & Phần cứng:**
   * Test mất kết nối mạng giữa chừng khi đang upload ảnh/voice.
   * Test khi có cuộc gọi điện thoại SIM (GSM) chen ngang lúc đang gọi ZegoCloud.
-* [x] Phối hợp đóng gói bản phát hành APK Release, kiểm tra dung lượng APK và hỗ trợ tài liệu báo cáo nghiệm thu.
+* 🟡 Debug APK đã build thành công; release/device verification và tài liệu nghiệm thu chưa hoàn tất.
 
 ---
 
@@ -266,6 +270,8 @@ public class ZegoCallHelper {
 
 ## 6. Tiêu Chuẩn Nghiệm Thu Tính Năng (Definition of Done - DoD)
 
+> Đây là tiêu chí nghiệm thu mục tiêu, không phải danh sách tính năng đã hoàn thành. Mỗi mục chỉ chuyển sang ✅ sau khi được kiểm thử end-to-end trên thiết bị thật.
+
 | STT | Tính năng | Tiêu chí đạt chuẩn nghiệm thu |
 | :---: | :--- | :--- |
 | 1 | **Chọn & Gửi Media** | Chọn được ảnh/video qua Photo Picker mà không crash; tệp được nén hợp lý trước khi đẩy lên Firebase Storage; gửi URL vào message. |
@@ -274,4 +280,3 @@ public class ZegoCallHelper {
 | 4 | **Cuộc gọi ZegoCloud** | Kết nối cuộc gọi thoại và video 1-1 thành công; âm thanh và hình ảnh rõ ràng; đổi được camera trước/sau; tự động ngắt kết nối an toàn. |
 | 5 | **Runtime Permissions** | Kiểm tra quyền trước mọi tác vụ phần cứng; ứng dụng không bao giờ bị crash do lỗi `SecurityException`. |
 | 6 | **Tối ưu Cache & Code** | Tệp tạm thời trong `cacheDir` được dọn sạch; không rò rỉ bộ nhớ; mã nguồn có comment đầy đủ và tuân thủ Git Flow. |
-

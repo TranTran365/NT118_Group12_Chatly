@@ -84,7 +84,9 @@ public final class PermissionHelper {
     }
 
     public static boolean hasLocationPermissions(Context context) {
-        return hasPermissions(context, LOCATION_PERMISSIONS);
+        // Android can grant approximate location without granting precise location.
+        return hasPermissions(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+                || hasPermissions(context, Manifest.permission.ACCESS_FINE_LOCATION);
     }
 
     public static boolean hasAudioPermission(Context context) {

@@ -3,9 +3,10 @@ package com.group12.chatly.multimedia.location;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
-import android.location.Location;
+import android.Manifest;
 import android.location.LocationManager;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -26,6 +27,7 @@ import java.util.Locale;
 public class LocationHelper {
 
     private static final String TAG = "LocationHelper";
+    private static final long MAX_LAST_LOCATION_AGE_NANOS = 5L * 60 * 1_000_000_000L;
 
     public interface LocationCallback {
         void onLocationSuccess(double latitude, double longitude, float accuracy);
@@ -68,7 +70,10 @@ public class LocationHelper {
 
         CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
 
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellationTokenSource.getToken())
+        int priority = PermissionHelper.hasPermissions(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                ? Priority.PRIORITY_HIGH_ACCURACY : Priority.PRIORITY_BALANCED_POWER_ACCURACY;
+        try {
+            fusedLocationClient.getCurrentLocation(priority, cancellationTokenSource.getToken())
                 .addOnSuccessListener(location -> {
                     if (location != null) {
                         callback.onLocationSuccess(location.getLatitude(), location.getLongitude(), location.getAccuracy());
@@ -81,19 +86,27 @@ public class LocationHelper {
                     Log.w(TAG, "Failed to get current location: " + e.getMessage());
                     getLastKnownLocation(callback);
                 });
+        } catch (SecurityException e) {
+            callback.onLocationError("Location permission is not granted.");
+        }
     }
 
     @SuppressLint("MissingPermission")
     private void getLastKnownLocation(@NonNull LocationCallback callback) {
-        fusedLocationClient.getLastLocation()
+        try {
+            fusedLocationClient.getLastLocation()
                 .addOnSuccessListener(lastLocation -> {
-                    if (lastLocation != null) {
+                    if (lastLocation != null && SystemClock.elapsedRealtimeNanos()
+                            - lastLocation.getElapsedRealtimeNanos() <= MAX_LAST_LOCATION_AGE_NANOS) {
                         callback.onLocationSuccess(lastLocation.getLatitude(), lastLocation.getLongitude(), lastLocation.getAccuracy());
                     } else {
                         callback.onLocationError("Unable to obtain GPS fix. Try again outdoors.");
                     }
                 })
                 .addOnFailureListener(e -> callback.onLocationError("Location error: " + e.getMessage()));
+        } catch (SecurityException e) {
+            callback.onLocationError("Location permission is not granted.");
+        }
     }
 
     /**

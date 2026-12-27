@@ -209,23 +209,27 @@ public final class FileUtils {
     }
 
     /**
-     * Cleans up temporary multimedia files older than 24 hours from the cache directory.
+     * Cleans up only media files owned by these helpers, not other libraries' cache files.
      */
     public static void cleanupOldTempFiles(Context context) {
         if (context == null) return;
         File cacheDir = context.getCacheDir();
-        if (cacheDir != null && cacheDir.isDirectory()) {
-            File[] files = cacheDir.listFiles();
-            if (files != null) {
-                long now = System.currentTimeMillis();
-                for (File file : files) {
-                    if (now - file.lastModified() > MAX_CACHE_AGE_MS) {
-                        try {
-                            //noinspection ResultOfMethodCallIgnored
-                            file.delete();
-                        } catch (Exception ignored) {
-                        }
-                    }
+        if (cacheDir == null || !cacheDir.isDirectory()) return;
+        long now = System.currentTimeMillis();
+        cleanupMediaFiles(cacheDir, now, "voice_", "compressed_");
+        cleanupMediaFiles(new File(cacheDir, "camera"), now, "camera_");
+    }
+
+    private static void cleanupMediaFiles(File directory, long now, String... prefixes) {
+        File[] files = directory.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (!file.isFile() || now - file.lastModified() <= MAX_CACHE_AGE_MS) continue;
+            for (String prefix : prefixes) {
+                if (file.getName().startsWith(prefix)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                    break;
                 }
             }
         }

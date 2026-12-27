@@ -5,6 +5,7 @@ import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
@@ -43,7 +44,7 @@ public class VoiceRecorderManager {
         @Override
         public void run() {
             if (isRecording && recorder != null) {
-                long elapsed = System.currentTimeMillis() - recordStartTime;
+                long elapsed = SystemClock.elapsedRealtime() - recordStartTime;
                 int amplitude = 0;
                 try {
                     amplitude = recorder.getMaxAmplitude();
@@ -97,7 +98,7 @@ public class VoiceRecorderManager {
             recorder.start();
 
             isRecording = true;
-            recordStartTime = System.currentTimeMillis();
+            recordStartTime = SystemClock.elapsedRealtime();
 
             handler.post(tickerRunnable);
 
@@ -105,9 +106,10 @@ public class VoiceRecorderManager {
                 listener.onRecordStart();
             }
             return true;
-        } catch (IOException | IllegalStateException e) {
+        } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Failed to start recording: " + e.getMessage(), e);
             releaseRecorder();
+            cancelRecordingFile();
             if (listener != null) {
                 listener.onRecordError("Failed to initialize audio recorder: " + e.getMessage());
             }
@@ -123,13 +125,17 @@ public class VoiceRecorderManager {
             return null;
         }
 
-        long duration = System.currentTimeMillis() - recordStartTime;
+        long duration = SystemClock.elapsedRealtime() - recordStartTime;
         handler.removeCallbacks(tickerRunnable);
 
         try {
             recorder.stop();
         } catch (RuntimeException e) {
             Log.w(TAG, "Recorder stop error (recording was likely too short or interrupted): " + e.getMessage());
+            releaseRecorder();
+            cancelRecordingFile();
+            if (listener != null) listener.onRecordError("Could not save recording.");
+            return null;
         }
 
         releaseRecorder();
@@ -199,7 +205,7 @@ public class VoiceRecorderManager {
 
     public long getElapsedDurationMs() {
         if (!isRecording) return 0L;
-        return System.currentTimeMillis() - recordStartTime;
+        return SystemClock.elapsedRealtime() - recordStartTime;
     }
 
     public String getOutputFilePath() {
