@@ -1,6 +1,7 @@
 package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -9,6 +10,10 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -16,12 +21,18 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
 import com.group12.chatly.MainActivity;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.Chat;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.data.repository.StorageCallback;
+import com.group12.chatly.data.repository.StorageRepository;
+import com.group12.chatly.multimedia.MediaPickerHelper;
 import com.group12.chatly.ui.chat.ChatActivity;
 
 import java.util.ArrayList;
@@ -42,6 +53,18 @@ public class CreateGroupActivity extends AppCompatActivity {
     private final ArrayList<String> memberIds = new ArrayList<>();
     private boolean creating;
 
+    private android.net.Uri photoUri;
+    private final ActivityResultLauncher<PickVisualMediaRequest> photoPicker =
+            MediaPickerHelper.registerSingleImagePicker(this, uri -> {
+                photoUri = uri;
+                Glide.with(this).load(uri).circleCrop().into(new CustomTarget<Drawable>() {
+                    @Override public void onResourceReady(@NonNull Drawable d, Transition<? super Drawable> t) {
+                        findViewById(R.id.btnGroupPhoto).setForeground(d);
+                    }
+                    @Override public void onLoadCleared(Drawable d) { }
+                });
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -53,9 +76,10 @@ public class CreateGroupActivity extends AppCompatActivity {
 
         findViewById(R.id.btnCreateGroupBack).setOnClickListener(v -> finish());
 
-        // TODO (bước logic): mở bộ chọn ảnh (MediaPickerHelper) cho ảnh nhóm
-        findViewById(R.id.btnGroupPhoto).setOnClickListener(v -> { });
-        findViewById(R.id.tvGroupAddPhoto).setOnClickListener(v -> { });
+        View.OnClickListener pick = v -> photoPicker.launch(new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+        findViewById(R.id.btnGroupPhoto).setOnClickListener(pick);
+        findViewById(R.id.tvGroupAddPhoto).setOnClickListener(pick);
 
         bindMembers();
 
@@ -117,7 +141,7 @@ public class CreateGroupActivity extends AppCompatActivity {
                 new AuthCallback<Chat>() {
                     @Override
                     public void onSuccess(Chat chat) {
-                        openGroupChat(chat);
+                        uploadPhoto(chat);
                     }
 
                     @Override
@@ -127,6 +151,24 @@ public class CreateGroupActivity extends AppCompatActivity {
                         Toast.makeText(CreateGroupActivity.this,
                                 getString(R.string.create_group_failed, errorMessage),
                                 Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void uploadPhoto(Chat chat) {
+        if (photoUri == null) { openGroupChat(chat); return; }
+        StorageRepository.getInstance().uploadChatMedia(chat.getChatId(), photoUri, "avatar", "group.jpg",
+                new StorageCallback<String>() {
+                    @Override public void onProgress(int p) { }
+                    @Override public void onSuccess(String url) {
+                        ChatRepository.getInstance().updateGroupAvatar(chat.getChatId(), url, new AuthCallback<Void>() {
+                            @Override public void onSuccess(Void v) { openGroupChat(chat); }
+                            @Override public void onFailure(String e) { openGroupChat(chat); }
+                        });
+                    }
+                    @Override public void onFailure(String e) {
+                        Toast.makeText(CreateGroupActivity.this, e, Toast.LENGTH_SHORT).show();
+                        openGroupChat(chat);
                     }
                 });
     }

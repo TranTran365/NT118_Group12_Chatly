@@ -37,6 +37,10 @@ public class Message implements Serializable {
     private Map<String, String> reactions = new HashMap<>(); // userId -> emoji
     private String caption;
 
+    private String replyTo;
+    public String getReplyTo() { return replyTo; }
+    public void setReplyTo(String replyTo) { this.replyTo = replyTo; }
+
     public Message() {
     }
 

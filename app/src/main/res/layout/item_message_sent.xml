@@ -10,6 +10,19 @@
     android:paddingEnd="16dp"
     android:paddingBottom="4dp">
 
+
+    <TextView
+        android:id="@+id/tvReplyQuote"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:textColor="#94A3B8"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/ll_bubble"
         android:layout_width="wrap_content"

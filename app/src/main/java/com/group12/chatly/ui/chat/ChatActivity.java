@@ -116,6 +116,22 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private static final String STATE_UNLOCKED = "state_chat_unlocked";
     private boolean unlocked = true;
 
+    private String replyTo;
+
+    public void startReply(String text) {
+        replyTo = text.length() > 80 ? text.substring(0, 80) + "…" : text;
+        TextView bar = findViewById(R.id.tvReplyBar);
+        bar.setText("↩ " + replyTo + "   ✕");
+        bar.setVisibility(View.VISIBLE);
+        bar.setOnClickListener(v -> cancelReply());
+        etMessage.requestFocus();
+    }
+
+    private void cancelReply() {
+        replyTo = null;
+        findViewById(R.id.tvReplyBar).setVisibility(View.GONE);
+    }
+
     private final ActivityResultLauncher<Intent> unlockLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK) {
@@ -382,6 +398,9 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         etMessage.setText(""); // ô trống -> TextWatcher tự tắt trạng thái gõ
         Message msg = Message.newText(currentUserId, "", "", text);
 
+        msg.setReplyTo(replyTo);
+        cancelReply();
+
         chatRepository.sendMessage(chatId, targetUserId, msg, new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void result) {
@@ -396,6 +415,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                         Toast.LENGTH_SHORT).show();
                 etMessage.setText(text);
                 etMessage.setSelection(text.length());
+                if (msg.getReplyTo() != null) startReply(msg.getReplyTo());
             }
         });
     }
@@ -453,7 +473,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private void listenChatState() {
         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
             if (isGroup) {
-                if (chat != null && !fromCache && !chat.getParticipants().contains(currentUserId)) {
+                if (!fromCache && (chat == null || !chat.getParticipants().contains(currentUserId))) {
                     finish(); // vừa bị xoá khỏi nhóm
                     return;
                 }

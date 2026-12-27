@@ -65,6 +65,13 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private boolean groupMode;
     private final Map<String, Member> members = new HashMap<>();
 
+    private void bindQuote(View item, Message msg) {
+        TextView quote = item.findViewById(R.id.tvReplyQuote);
+        boolean show = !msg.isDeleted() && msg.getReplyTo() != null;
+        quote.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) quote.setText("↩ " + msg.getReplyTo());
+    }
+
     public static class Member {
         public final String name, avatarUrl;
         public Member(String name, String avatarUrl) { this.name = name; this.avatarUrl = avatarUrl; }
@@ -434,6 +441,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         } else if (holder instanceof SentViewHolder) {
             Message msg = item.message;
             SentViewHolder sent = (SentViewHolder) holder;
+            bindQuote(sent.itemView, msg);
             if (msg.isDeleted()) {
                 sent.tvContent.setText(R.string.chat_message_deleted);
                 sent.tvContent.setAlpha(0.6f);
@@ -448,6 +456,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         } else if (holder instanceof ReceivedViewHolder) {
             Message msg = item.message;
             ReceivedViewHolder recv = (ReceivedViewHolder) holder;
+            bindQuote(recv.itemView, msg);
             if (msg.isDeleted()) {
                 recv.tvContent.setText(R.string.chat_message_deleted);
                 recv.tvContent.setAlpha(0.6f);

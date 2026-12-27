@@ -148,7 +148,7 @@ public class MessageActionsDialogFragment extends DialogFragment {
         actionDelete.setOnClickListener(v -> deleteMessage());
 
         view.findViewById(R.id.action_reply).setOnClickListener(v -> {
-            Toast.makeText(requireContext(), "Reply (coming soon)", Toast.LENGTH_SHORT).show();
+            ((ChatActivity) requireActivity()).startReply(previewText());
             dismiss();
         });
     }

@@ -140,6 +140,20 @@ public class GroupInfoActivity extends AppCompatActivity {
                     if (!fromCache) finish();
                     return;
                 }
+
+                if (chat.getAvatarUrl() != null && !chat.getAvatarUrl().isEmpty()) {
+                    TextView avatar = findViewById(R.id.tvGroupInfoInitials);
+                    com.bumptech.glide.Glide.with(this).load(chat.getAvatarUrl()).circleCrop()
+                            .into(new com.bumptech.glide.request.target.CustomTarget<android.graphics.drawable.Drawable>() {
+                                @Override public void onResourceReady(@androidx.annotation.NonNull android.graphics.drawable.Drawable d,
+                                                                      com.bumptech.glide.request.transition.Transition<? super android.graphics.drawable.Drawable> t) {
+                                    avatar.setBackground(d);
+                                    avatar.setTextColor(android.graphics.Color.TRANSPARENT);
+                                }
+                                @Override public void onLoadCleared(android.graphics.drawable.Drawable d) { }
+                            });
+                }
+
                 // Bỏ qua cập nhật typing/unread để không mất lựa chọn đang tick
                 String state = chat.getName() + chat.getParticipants() + chat.getAdminIds();
                 if (state.equals(memberState)) return;
