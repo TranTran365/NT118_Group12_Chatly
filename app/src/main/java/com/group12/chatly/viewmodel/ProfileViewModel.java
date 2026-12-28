@@ -187,4 +187,12 @@ public class ProfileViewModel extends ViewModel {
     public void requestEmailUpdate(@NonNull String newEmail, @NonNull AuthCallback<Void> callback) {
         authRepository.requestEmailUpdate(newEmail, callback);
     }
+
+    public void updateNotificationPreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        authRepository.updateNotificationPreference(enabled, callback);
+    }
+
+    public void updateDarkModePreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        authRepository.updateDarkModePreference(enabled, callback);
+    }
 }

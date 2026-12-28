@@ -20,6 +20,8 @@ public class User implements Serializable {
     private boolean isOnline;
     private Timestamp lastSeen;
     private String fcmToken;
+    private boolean notificationsEnabled = true;
+    private boolean darkModeEnabled;
     private Timestamp createdAt;
 
     /**
@@ -138,6 +140,11 @@ public class User implements Serializable {
     public void setFcmToken(String fcmToken) {
         this.fcmToken = fcmToken;
     }
+
+    public boolean isNotificationsEnabled() { return notificationsEnabled; }
+    public void setNotificationsEnabled(boolean notificationsEnabled) { this.notificationsEnabled = notificationsEnabled; }
+    public boolean isDarkModeEnabled() { return darkModeEnabled; }
+    public void setDarkModeEnabled(boolean darkModeEnabled) { this.darkModeEnabled = darkModeEnabled; }
 
     public Timestamp getCreatedAt() {
         return createdAt;

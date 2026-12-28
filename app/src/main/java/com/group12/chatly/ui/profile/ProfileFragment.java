@@ -17,6 +17,7 @@ import androidx.activity.result.PickVisualMediaRequest;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
@@ -43,6 +44,7 @@ public class ProfileFragment extends Fragment {
 
     private static final String PREFS = "chatly_prefs";
     private static final String KEY_NOTIFICATIONS = "notifications_enabled";
+    private static final String KEY_DARK_MODE = "dark_mode_enabled";
 
     private TextView tvInitials, tvDisplayName, tvBio;
     private ImageView imgAvatar;
@@ -50,6 +52,7 @@ public class ProfileFragment extends Fragment {
 
     private ProfileViewModel profileViewModel;
     private ActivityResultLauncher<PickVisualMediaRequest> imagePickerLauncher;
+    private boolean updatingPreferences;
 
     public ProfileFragment() {
         super(R.layout.fragment_profile);
@@ -111,6 +114,7 @@ public class ProfileFragment extends Fragment {
                 tvDisplayName.setText(name);
                 tvBio.setText(bio);
                 tvInitials.setText(initialsOf(name));
+                syncPreferenceSwitches(user);
 
                 if (user.getAvatarUrl() != null && !user.getAvatarUrl().trim().isEmpty() && getContext() != null) {
                     Glide.with(this)
@@ -134,11 +138,61 @@ public class ProfileFragment extends Fragment {
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
         swNotifications.setChecked(prefs.getBoolean(KEY_NOTIFICATIONS, true));
-        swNotifications.setOnCheckedChangeListener((button, checked) ->
-                prefs.edit().putBoolean(KEY_NOTIFICATIONS, checked).apply());
+        swDarkMode.setChecked(prefs.getBoolean(KEY_DARK_MODE, false));
+        swNotifications.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPreferences) return;
+            boolean previous = !checked;
+            prefs.edit().putBoolean(KEY_NOTIFICATIONS, checked).apply();
+            profileViewModel.updateNotificationPreference(checked, preferenceCallback(
+                    swNotifications, previous, KEY_NOTIFICATIONS, prefs));
+        });
+        swDarkMode.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPreferences) return;
+            boolean previous = !checked;
+            prefs.edit().putBoolean(KEY_DARK_MODE, checked).apply();
+            applyDarkMode(checked);
+            profileViewModel.updateDarkModePreference(checked, preferenceCallback(
+                    swDarkMode, previous, KEY_DARK_MODE, prefs));
+        });
 
         root.findViewById(R.id.row_notifications).setOnClickListener(v -> swNotifications.toggle());
         root.findViewById(R.id.row_dark_mode).setOnClickListener(v -> swDarkMode.toggle());
+    }
+
+    private void syncPreferenceSwitches(User user) {
+        if (getContext() == null) return;
+        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        updatingPreferences = true;
+        swNotifications.setChecked(user.isNotificationsEnabled());
+        swDarkMode.setChecked(user.isDarkModeEnabled());
+        updatingPreferences = false;
+        prefs.edit()
+                .putBoolean(KEY_NOTIFICATIONS, user.isNotificationsEnabled())
+                .putBoolean(KEY_DARK_MODE, user.isDarkModeEnabled())
+                .apply();
+        applyDarkMode(user.isDarkModeEnabled());
+    }
+
+    private AuthCallback<Void> preferenceCallback(SwitchCompat target, boolean previous,
+                                                   String key, SharedPreferences prefs) {
+        return new AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) { }
+
+            @Override public void onFailure(String errorMessage) {
+                if (getContext() == null) return;
+                prefs.edit().putBoolean(key, previous).apply();
+                updatingPreferences = true;
+                target.setChecked(previous);
+                updatingPreferences = false;
+                if (KEY_DARK_MODE.equals(key)) applyDarkMode(previous);
+                Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+            }
+        };
+    }
+
+    private void applyDarkMode(boolean enabled) {
+        AppCompatDelegate.setDefaultNightMode(enabled
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
     private void setupRows(View root) {

@@ -86,7 +86,8 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
     userDocs.forEach((doc) => {
       if (doc.exists) {
         const u = doc.data();
-        if (u && typeof u.fcmToken === "string" && u.fcmToken.trim().length > 0) {
+        if (u && u.notificationsEnabled !== false &&
+            typeof u.fcmToken === "string" && u.fcmToken.trim().length > 0) {
           tokens.push(u.fcmToken.trim());
         }
       }

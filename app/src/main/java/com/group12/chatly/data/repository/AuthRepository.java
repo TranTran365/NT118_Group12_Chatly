@@ -474,6 +474,29 @@ public class AuthRepository {
                 .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to update phone number."));
     }
 
+    public void updateNotificationPreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        updateUserPreference("notificationsEnabled", enabled, callback);
+    }
+
+    public void updateDarkModePreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        updateUserPreference("darkModeEnabled", enabled, callback);
+    }
+
+    private void updateUserPreference(@NonNull String field, boolean enabled,
+                                      @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        firestore.collection(COLLECTION_USERS).document(firebaseUser.getUid())
+                .update(field, enabled)
+                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                .addOnFailureListener(error -> callback.onFailure(
+                        error != null && error.getMessage() != null
+                                ? error.getMessage() : "Failed to save preference."));
+    }
+
     /**
      * Sends a verification email before updating the user's Firebase Auth email address.
      */

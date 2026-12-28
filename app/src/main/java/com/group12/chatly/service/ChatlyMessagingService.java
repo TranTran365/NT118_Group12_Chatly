@@ -86,6 +86,9 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     }
 
     private void showNotification(String title, String messageBody, Map<String, String> data) {
+        if (!getSharedPreferences("chatly_prefs", MODE_PRIVATE)
+                .getBoolean("notifications_enabled", true)) return;
+
         Intent intent;
         String senderId = data != null ? data.get("senderId") : null;
         if (senderId != null) {
