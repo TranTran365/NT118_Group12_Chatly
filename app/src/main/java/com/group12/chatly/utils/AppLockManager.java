@@ -10,6 +10,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.group12.chatly.ChatlyApplication;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.multimedia.call.ZegoConfig;
 import com.group12.chatly.ui.auth.LoginActivity;
 import com.group12.chatly.ui.auth.RegisterActivity;
 import com.group12.chatly.ui.auth.VerifyEmailActivity;
@@ -56,12 +63,17 @@ public class AppLockManager implements Application.ActivityLifecycleCallbacks {
 
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
+        boolean enteringForeground = startedCount == 0;
         // Quay lại từ nền: nếu ở nền quá lâu thì bắt nhập lại PIN
-        if (startedCount == 0 && backgroundAt != 0L
+        if (enteringForeground && backgroundAt != 0L
                 && SystemClock.elapsedRealtime() - backgroundAt > GRACE_MS) {
             unlocked = false;
         }
         startedCount++;
+
+        if (enteringForeground && activity.getClass().getName().startsWith("com.group12.chatly")) {
+            syncForegroundSession();
+        }
 
         if (shouldLock(activity)) {
             lockVisible = true;
@@ -75,6 +87,36 @@ public class AppLockManager implements Application.ActivityLifecycleCallbacks {
         startedCount = Math.max(0, startedCount - 1);
         if (startedCount == 0) {
             backgroundAt = SystemClock.elapsedRealtime();
+            if (FirebaseAuth.getInstance().getCurrentUser() != null) {
+                AuthRepository.getInstance().updateOnlineStatus(false);
+            }
+        }
+    }
+
+    private void syncForegroundSession() {
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (currentUser == null) return;
+
+        AuthRepository authRepo = AuthRepository.getInstance();
+        authRepo.updateOnlineStatus(true);
+
+        if (ZegoConfig.isConfigured() && !ZegoCallHelper.isInitialized()
+                && ChatlyApplication.getInstance() != null) {
+            authRepo.getCurrentUserProfile(new AuthCallback<User>() {
+                @Override
+                public void onSuccess(User user) {
+                    if (ChatlyApplication.getInstance() == null || ZegoCallHelper.isInitialized()) return;
+                    String uid = user.getUserId() != null ? user.getUserId() : currentUser.getUid();
+                    String name = user.getDisplayName() != null && !user.getDisplayName().trim().isEmpty()
+                            ? user.getDisplayName()
+                            : "Chatly User";
+                    ChatlyApplication.getInstance().initCallService(uid, name);
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                }
+            });
         }
     }
 
