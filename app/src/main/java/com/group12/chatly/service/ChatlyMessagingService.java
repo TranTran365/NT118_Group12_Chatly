@@ -15,9 +15,9 @@ import androidx.core.app.NotificationCompat;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.MainActivity;
 import com.group12.chatly.R;
 import com.group12.chatly.ui.call.IncomingCallActivity;
@@ -46,15 +46,15 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
      * Persist or update token in Firestore for current logged-in user.
      */
     private void sendRegistrationToServer(String token) {
-        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user != null) {
-            FirebaseFirestore.getInstance()
-                    .collection("users")
-                    .document(user.getUid())
-                    .update("fcmToken", token)
-                    .addOnSuccessListener(aVoid -> Log.d(TAG, "FCM token updated successfully in Firestore"))
-                    .addOnFailureListener(e -> Log.e(TAG, "Failed to update FCM token in Firestore", e));
-        }
+        AuthRepository.getInstance().updateFcmToken(token, new com.group12.chatly.data.repository.AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) {
+                Log.d(TAG, "FCM installation token updated successfully");
+            }
+
+            @Override public void onFailure(String errorMessage) {
+                Log.e(TAG, "Failed to update FCM installation token: " + errorMessage);
+            }
+        });
     }
 
     @Override

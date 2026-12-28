@@ -9,17 +9,40 @@ admin.initializeApp();
  *
  * Automatically dispatches FCM Push Notifications to all participants except the sender.
  */
-exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messageId}", async (event) => {
+exports.onChatMessageCreated = onDocumentCreated(
+  { retry: true },
+  "chats/{chatId}/messages/{messageId}",
+  async (event) => {
+  const db = admin.firestore();
+  const deliveryRef = db.collection("notificationDispatches").doc(event.id);
+  const claimed = await db.runTransaction(async (transaction) => {
+    const current = await transaction.get(deliveryRef);
+    if (current.exists && current.data().status === "sent") return false;
+    const now = Date.now();
+    const leaseUntil = current.exists && current.data().leaseUntil
+      ? current.data().leaseUntil.toMillis() : 0;
+    if (current.exists && current.data().status === "processing" && leaseUntil > now) return false;
+    transaction.set(deliveryRef, {
+      status: "processing",
+      leaseUntil: admin.firestore.Timestamp.fromMillis(now + 120000),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    return true;
+  });
+  if (!claimed) return;
+
   try {
     const snapshot = event.data;
     if (!snapshot) {
       console.log("No data associated with the event.");
+      await deliveryRef.set({ status: "sent", reason: "empty_event" }, { merge: true });
       return;
     }
 
     const message = snapshot.data();
     if (!message) {
       console.log("Empty message payload.");
+      await deliveryRef.set({ status: "sent", reason: "empty_message" }, { merge: true });
       return;
     }
 
@@ -34,6 +57,7 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
     const chatDoc = await admin.firestore().collection("chats").doc(chatId).get();
     if (!chatDoc.exists) {
       console.log(`Chat room ${chatId} does not exist.`);
+      await deliveryRef.set({ status: "sent", reason: "missing_chat" }, { merge: true });
       return;
     }
 
@@ -46,6 +70,7 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
     const recipientIds = participants.filter((uid) => uid && uid !== senderId);
     if (recipientIds.length === 0) {
       console.log("No recipients found for this message.");
+      await deliveryRef.set({ status: "sent", reason: "no_recipients" }, { merge: true });
       return;
     }
 
@@ -78,25 +103,38 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
     }
 
     // Truy vấn collection 'users' để lấy FCM Token hợp lệ của từng người nhận
-    const userDocs = await Promise.all(
-      recipientIds.map((uid) => admin.firestore().collection("users").doc(uid).get())
-    );
+    const userDocs = await Promise.all(recipientIds.map(async (uid) => {
+      const userRef = db.collection("users").doc(uid);
+      const [profile, devices] = await Promise.all([
+        userRef.get(),
+        userRef.collection("devices").get()
+      ]);
+      return { uid, profile, devices };
+    }));
 
     const tokens = [];
     const tokenOwners = [];
-    userDocs.forEach((doc) => {
-      if (doc.exists) {
-        const u = doc.data();
-        if (u && u.notificationsEnabled !== false &&
-            typeof u.fcmToken === "string" && u.fcmToken.trim().length > 0) {
-          tokens.push(u.fcmToken.trim());
-          tokenOwners.push(doc.id);
+    userDocs.forEach(({ uid, profile, devices }) => {
+      const user = profile.exists ? profile.data() : null;
+      if (!user || user.notificationsEnabled === false) return;
+      devices.forEach((device) => {
+        const token = device.data().fcmToken;
+        if (typeof token === "string" && token.trim().length > 0) {
+          tokens.push(token.trim());
+          tokenOwners.push({ uid, deviceId: device.id });
         }
+      });
+
+      // Transitional support until the one-time legacy-token migration is run.
+      if (typeof user.fcmToken === "string" && user.fcmToken.trim().length > 0) {
+        tokens.push(user.fcmToken.trim());
+        tokenOwners.push({ uid, deviceId: null });
       }
     });
 
     if (tokens.length === 0) {
       console.log("No valid FCM tokens found for recipients.");
+      await deliveryRef.set({ status: "sent", reason: "no_tokens" }, { merge: true });
       return;
     }
 
@@ -124,37 +162,62 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
           channelId: "chatly_messages_channel",
           sound: "default",
           priority: "high",
-          clickAction: "FLUTTER_NOTIFICATION_CLICK"
+          clickAction: "com.group12.chatly.OPEN_NOTIFICATION"
         }
       }
     };
 
-    const response = await admin.messaging().sendEachForMulticast(payload);
-    console.log(`FCM Multicast sent: ${response.successCount} succeeded, ${response.failureCount} failed.`);
-
-    // Dọn dẹp các FCM token đã hết hạn / gỡ cài đặt app
-    if (response.failureCount > 0 && Array.isArray(response.responses)) {
-      const cleanupOps = [];
-      response.responses.forEach((res, idx) => {
-        if (!res.success && res.error) {
-          const code = res.error.code;
+    let successCount = 0;
+    let failureCount = 0;
+    const invalidTokenDeletes = [];
+    for (let offset = 0; offset < tokens.length; offset += 500) {
+      const tokenChunk = tokens.slice(offset, offset + 500);
+      const ownerChunk = tokenOwners.slice(offset, offset + 500);
+      const chunkPayload = { ...payload, tokens: tokenChunk };
+      const response = await admin.messaging().sendEachForMulticast(chunkPayload);
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+      response.responses.forEach((result, index) => {
+        if (!result.success && result.error && ownerChunk[index]) {
+          const code = result.error.code;
           if (code === "messaging/registration-token-not-registered" ||
               code === "messaging/invalid-registration-token") {
-            const uid = tokenOwners[idx];
-            if (uid) {
-              cleanupOps.push(
-                admin.firestore().collection("users").doc(uid).update({ fcmToken: "" })
+            const owner = ownerChunk[index];
+            if (owner.deviceId) {
+              invalidTokenDeletes.push(
+                db.collection("users").doc(owner.uid).collection("devices")
+                  .doc(owner.deviceId).delete()
+              );
+            } else {
+              invalidTokenDeletes.push(
+                db.collection("users").doc(owner.uid)
+                  .update({ fcmToken: admin.firestore.FieldValue.delete() })
               );
             }
           }
         }
       });
-      if (cleanupOps.length > 0) {
-        await Promise.allSettled(cleanupOps);
-      }
     }
+    await Promise.allSettled(invalidTokenDeletes);
+    console.log(`FCM multicast sent: ${successCount} succeeded, ${failureCount} failed.`);
+    if (tokens.length > 0 && successCount === 0 && failureCount > 0) {
+      throw new Error("FCM delivery failed for every recipient token.");
+    }
+    await deliveryRef.set({
+      status: "sent",
+      messageId: String(messageId),
+      successCount,
+      failureCount,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
   } catch (error) {
+    await deliveryRef.set({
+      status: "failed",
+      error: String(error && error.message ? error.message : error),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
     console.error("Error in onChatMessageCreated function:", error);
+    throw error;
   }
 });
 
@@ -162,7 +225,11 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
  * Cloud Function triggered when a new call_rooms document is created.
  * Sends a high-priority FCM push notification to the receiver when status is RINGING.
  */
-exports.onCallRoomCreated = onDocumentCreated("call_rooms/{callId}", async (event) => {
+exports.onCallRoomCreated = onDocumentCreated(
+  { retry: true },
+  "call_rooms/{callId}",
+  async (event) => {
+  const deliveryRef = admin.firestore().collection("notificationDispatches").doc(`call_${event.id}`);
   try {
     const snapshot = event.data;
     if (!snapshot) return;
@@ -178,40 +245,104 @@ exports.onCallRoomCreated = onDocumentCreated("call_rooms/{callId}", async (even
 
     if (!receiverId || receiverId === callerId) return;
 
-    const userDoc = await admin.firestore().collection("users").doc(receiverId).get();
+    const userRef = admin.firestore().collection("users").doc(receiverId);
+    const [userDoc, deviceDocs] = await Promise.all([
+      userRef.get(),
+      userRef.collection("devices").get()
+    ]);
     if (!userDoc.exists) return;
 
     const u = userDoc.data();
-    if (!u || u.notificationsEnabled === false ||
-        typeof u.fcmToken !== "string" || u.fcmToken.trim().length === 0) {
-      return;
+    if (!u || u.notificationsEnabled === false) return;
+    const recipients = [];
+    deviceDocs.forEach((device) => {
+      const token = device.data().fcmToken;
+      if (typeof token === "string" && token.trim().length > 0) {
+        recipients.push({ token: token.trim(), deviceId: device.id });
+      }
+    });
+    if (typeof u.fcmToken === "string" && u.fcmToken.trim().length > 0) {
+      recipients.push({ token: u.fcmToken.trim(), deviceId: null });
     }
+    if (recipients.length === 0) return;
 
     const title = callType === "VIDEO" ? `${callerName} (Video Call)` : `${callerName} (Voice Call)`;
     const body = callType === "VIDEO" ? "Cuộc gọi video đến..." : "Cuộc gọi thoại đến...";
 
-    await admin.messaging().send({
-      token: u.fcmToken.trim(),
-      notification: { title, body },
-      data: {
-        type: callType === "VIDEO" ? "CALL_VIDEO" : "CALL_VOICE",
-        callRoomId: String(callRoomId),
-        callerId: String(callerId),
-        callerName: String(callerName),
-        callType: String(callType),
-        title,
-        body
-      },
-      android: {
-        priority: "high",
-        notification: {
-          channelId: "chatly_messages_channel",
-          sound: "default",
-          priority: "high"
-        }
-      }
+    const claimed = await admin.firestore().runTransaction(async (transaction) => {
+      const current = await transaction.get(deliveryRef);
+      if (current.exists && current.data().status === "sent") return false;
+      const leaseUntil = current.exists && current.data().leaseUntil
+        ? current.data().leaseUntil.toMillis() : 0;
+      if (current.exists && current.data().status === "processing" && leaseUntil > Date.now()) return false;
+      transaction.set(deliveryRef, {
+        status: "processing",
+        leaseUntil: admin.firestore.Timestamp.fromMillis(Date.now() + 120000),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+      return true;
     });
+    if (!claimed) return;
+
+    let successCount = 0;
+    let failureCount = 0;
+    const invalidTokenDeletes = [];
+    for (let offset = 0; offset < recipients.length; offset += 500) {
+      const chunk = recipients.slice(offset, offset + 500);
+      const response = await admin.messaging().sendEachForMulticast({
+        tokens: chunk.map((recipient) => recipient.token),
+        notification: { title, body },
+        data: {
+          type: callType === "VIDEO" ? "CALL_VIDEO" : "CALL_VOICE",
+          callRoomId: String(callRoomId),
+          callerId: String(callerId),
+          callerName: String(callerName),
+          callType: String(callType),
+          title,
+          body
+        },
+        android: {
+          priority: "high",
+          notification: {
+            channelId: "chatly_messages_channel",
+            sound: "default",
+            priority: "high"
+          }
+        }
+      });
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+      response.responses.forEach((result, index) => {
+        if (!result.success && result.error && chunk[index]) {
+          const code = result.error.code;
+          if (code === "messaging/registration-token-not-registered" ||
+              code === "messaging/invalid-registration-token") {
+            const recipient = chunk[index];
+            if (recipient.deviceId) {
+              invalidTokenDeletes.push(
+                userRef.collection("devices").doc(recipient.deviceId).delete()
+              );
+            } else {
+              invalidTokenDeletes.push(userRef.update({
+                fcmToken: admin.firestore.FieldValue.delete()
+              }));
+            }
+          }
+        }
+      });
+    }
+    await Promise.allSettled(invalidTokenDeletes);
+    if (successCount === 0 && failureCount > 0) {
+      throw new Error("Call invitation FCM delivery failed for every device.");
+    }
+    await deliveryRef.set({ status: "sent", updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   } catch (error) {
+    await deliveryRef.set({
+      status: "failed",
+      error: String(error && error.message ? error.message : error),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
     console.error("Error in onCallRoomCreated function:", error);
+    throw error;
   }
 });

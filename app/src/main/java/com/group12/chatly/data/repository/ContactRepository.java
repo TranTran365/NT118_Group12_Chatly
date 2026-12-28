@@ -513,11 +513,27 @@ public class ContactRepository {
         Friendship blocked = new Friendship(friendshipId, currentUserId, targetUserId, Friendship.STATUS_BLOCKED);
         blocked.setBlockedBy(currentUserId);
 
-        firestore.collection(COLLECTION_FRIENDSHIPS)
-                .document(friendshipId)
-                .set(blocked)
-                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
-                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to block user."));
+        com.google.firebase.firestore.DocumentReference friendshipRef =
+                firestore.collection(COLLECTION_FRIENDSHIPS).document(friendshipId);
+        friendshipRef.get()
+                .addOnSuccessListener(snapshot -> {
+                    if (snapshot.exists()) {
+                        // Keep the original creation time and pair IDs immutable.
+                        friendshipRef.update("status", Friendship.STATUS_BLOCKED,
+                                        "blockedBy", currentUserId,
+                                        "updatedAt", Timestamp.now())
+                                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                                .addOnFailureListener(e -> callback.onFailure(
+                                        e != null ? e.getMessage() : "Failed to block user."));
+                    } else {
+                        friendshipRef.set(blocked)
+                                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                                .addOnFailureListener(e -> callback.onFailure(
+                                        e != null ? e.getMessage() : "Failed to block user."));
+                    }
+                })
+                .addOnFailureListener(e -> callback.onFailure(
+                        e != null ? e.getMessage() : "Failed to load friendship."));
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.group12.chatly.data.model;
 
 import com.google.firebase.Timestamp;
+import com.google.firebase.firestore.Exclude;
 
 import java.io.Serializable;
 
@@ -19,6 +20,7 @@ public class User implements Serializable {
     private String bio;
     private boolean isOnline;
     private Timestamp lastSeen;
+    @Exclude
     private String fcmToken;
     private boolean notificationsEnabled = true;
     private boolean darkModeEnabled;
@@ -133,10 +135,12 @@ public class User implements Serializable {
         this.lastSeen = lastSeen;
     }
 
+    @Exclude
     public String getFcmToken() {
         return fcmToken;
     }
 
+    @Exclude
     public void setFcmToken(String fcmToken) {
         this.fcmToken = fcmToken;
     }

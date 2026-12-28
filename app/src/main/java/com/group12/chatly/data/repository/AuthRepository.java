@@ -8,11 +8,15 @@ import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.auth.UserProfileChangeRequest;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.installations.FirebaseInstallations;
 import com.group12.chatly.data.model.User;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Repository responsible for user authentication and user profile management in Firebase.
@@ -395,25 +399,77 @@ public class AuthRepository {
         }
     }
 
-    /**
-     * Updates the FCM device token in the user's Firestore document.
-     */
+    /** Stores this installation's token in a private per-user device document. */
     public void updateFcmToken(@NonNull String token, @Nullable AuthCallback<Void> callback) {
         String uid = getCurrentUserId();
         if (uid == null) {
             if (callback != null) callback.onFailure("User is not authenticated.");
             return;
         }
-
-        firestore.collection(COLLECTION_USERS)
-                .document(uid)
-                .update("fcmToken", token)
-                .addOnSuccessListener(aVoid -> {
-                    if (callback != null) callback.onSuccess(null);
+        FirebaseInstallations.getInstance().getId()
+                .addOnSuccessListener(installationId -> {
+                    Map<String, Object> device = new HashMap<>();
+                    device.put("fcmToken", token);
+                    device.put("updatedAt", FieldValue.serverTimestamp());
+                    firestore.collection(COLLECTION_USERS).document(uid)
+                            .collection("devices").document(installationId)
+                            .set(device)
+                            .addOnSuccessListener(unused -> {
+                                com.google.firebase.firestore.DocumentReference userRef =
+                                        firestore.collection(COLLECTION_USERS).document(uid);
+                                userRef.collection("devices").whereEqualTo("fcmToken", token).get()
+                                        .addOnSuccessListener(snapshot -> {
+                                            com.google.firebase.firestore.WriteBatch batch = firestore.batch();
+                                            int staleDeviceCount = 0;
+                                            for (DocumentSnapshot oldDevice : snapshot.getDocuments()) {
+                                                if (!installationId.equals(oldDevice.getId())) {
+                                                    batch.delete(oldDevice.getReference());
+                                                    staleDeviceCount++;
+                                                }
+                                            }
+                                            if (staleDeviceCount == 0) {
+                                                removeLegacyPublicToken(userRef, callback);
+                                            } else {
+                                                batch.commit().addOnCompleteListener(cleanupTask ->
+                                                        removeLegacyPublicToken(userRef, callback));
+                                            }
+                                        })
+                                        .addOnFailureListener(e -> {
+                                            if (callback != null) callback.onFailure(
+                                                    e != null ? e.getMessage() : "Failed to clean old device tokens.");
+                                        });
+                            })
+                            .addOnFailureListener(e -> {
+                                if (callback != null) callback.onFailure(
+                                        e != null ? e.getMessage() : "Failed to save FCM device token.");
+                            });
                 })
                 .addOnFailureListener(e -> {
-                    if (callback != null) callback.onFailure(e != null ? e.getMessage() : "Failed to update FCM token.");
+                    if (callback != null) callback.onFailure(
+                            e != null ? e.getMessage() : "Failed to identify this app installation.");
                 });
+    }
+
+    private void removeLegacyPublicToken(
+            @NonNull com.google.firebase.firestore.DocumentReference userRef,
+            @Nullable AuthCallback<Void> callback) {
+        userRef.get().addOnSuccessListener(snapshot -> {
+            if (!snapshot.contains("fcmToken")) {
+                if (callback != null) callback.onSuccess(null);
+                return;
+            }
+            userRef.update("fcmToken", FieldValue.delete())
+                    .addOnSuccessListener(unused -> {
+                        if (callback != null) callback.onSuccess(null);
+                    })
+                    .addOnFailureListener(e -> {
+                        if (callback != null) callback.onFailure(
+                                e != null ? e.getMessage() : "Failed to remove legacy public token.");
+                    });
+        }).addOnFailureListener(e -> {
+            if (callback != null) callback.onFailure(
+                    e != null ? e.getMessage() : "Failed to inspect legacy user token.");
+        });
     }
 
     /**
@@ -441,7 +497,52 @@ public class AuthRepository {
      */
     public void logout() {
         updateOnlineStatus(false);
-        firebaseAuth.signOut();
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null) {
+            firebaseAuth.signOut();
+            return;
+        }
+        String uid = user.getUid();
+        try {
+            FirebaseInstallations.getInstance().getId().addOnCompleteListener(task -> {
+                if (!task.isSuccessful() || task.getResult() == null) {
+                    firebaseAuth.signOut();
+                    return;
+                }
+                String installationId = task.getResult();
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                        .addOnCompleteListener(tokenTask -> {
+                            com.google.firebase.firestore.CollectionReference devices =
+                                    firestore.collection(COLLECTION_USERS).document(uid).collection("devices");
+                            devices.get().addOnCompleteListener(devicesTask -> {
+                                if (devicesTask.isSuccessful() && devicesTask.getResult() != null) {
+                                    com.google.firebase.firestore.WriteBatch batch = firestore.batch();
+                                    int deviceCount = 0;
+                                    for (DocumentSnapshot device : devicesTask.getResult().getDocuments()) {
+                                        String storedToken = device.getString("fcmToken");
+                                        boolean currentInstallation = installationId.equals(device.getId());
+                                        boolean currentToken = tokenTask.isSuccessful()
+                                                && tokenTask.getResult() != null
+                                                && tokenTask.getResult().equals(storedToken);
+                                        if (currentInstallation || currentToken) {
+                                            batch.delete(device.getReference());
+                                            deviceCount++;
+                                        }
+                                    }
+                                    if (deviceCount == 0) {
+                                        firebaseAuth.signOut();
+                                    } else {
+                                        batch.commit().addOnCompleteListener(unused -> firebaseAuth.signOut());
+                                    }
+                                } else {
+                                    firebaseAuth.signOut();
+                                }
+                            });
+                        });
+            });
+        } catch (Exception ignored) {
+            firebaseAuth.signOut();
+        }
     }
 
     /**

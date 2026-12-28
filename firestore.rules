@@ -1,76 +1,232 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
 
-    // Quy tắc cho collection 'users'
+    function isChatMember(chatId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/chats/$(chatId))
+        && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
+    function isGroupAdmin() {
+      return resource.data.type == 'GROUP'
+        && resource.data.adminIds is list
+        && request.auth.uid in resource.data.adminIds;
+    }
+
     match /users/{userId} {
-      // Cho phép đọc thông tin hồ sơ cho mọi user đã xác thực (tìm kiếm, hiển thị danh bạ)
-      allow read: if request.auth != null;
+      // User profiles are searchable by signed-in users. FCM tokens live in the
+      // private devices subcollection below, not in this public profile document.
+      allow read: if signedIn();
 
-      // Chỉ chính chủ (UID khớp với Document ID) mới có quyền tạo hoặc chỉnh sửa hồ sơ
-      allow create, update: if request.auth != null && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && request.resource.data.keys().hasOnly([
+          'userId', 'displayName', 'displayNameLower', 'email', 'emailLower',
+          'phoneNumber', 'avatarUrl', 'bio', 'isOnline', 'lastSeen',
+          'notificationsEnabled', 'darkModeEnabled', 'createdAt'
+        ]);
 
-      // Không cho phép xóa document người dùng từ client
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'displayNameLower', 'email', 'emailLower',
+          'phoneNumber', 'avatarUrl', 'bio', 'isOnline', 'lastSeen',
+          'notificationsEnabled', 'darkModeEnabled', 'fcmToken'
+        ])
+        // Legacy public token may only be removed during migration, never set.
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fcmToken'])
+            || !request.resource.data.keys().hasAny(['fcmToken']));
+
       allow delete: if false;
+
+      // One private FCM token per Firebase Installation ID. Admin SDK Cloud
+      // Functions bypass rules; the client can only manage its own devices.
+      match /devices/{deviceId} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
     }
 
-    // Quy tắc cho collection 'friendships'
     match /friendships/{friendshipId} {
-      // Chỉ cho phép đọc nếu người dùng là requesterId hoặc receiverId
-      allow read: if request.auth != null &&
-        (request.auth.uid == resource.data.requesterId || request.auth.uid == resource.data.receiverId);
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.requesterId
+            || request.auth.uid == resource.data.receiverId);
 
-      // Chỉ cho phép tạo mới nếu requesterId hoặc receiverId là chính người gửi request
-      allow create: if request.auth != null &&
-        (request.auth.uid == request.resource.data.requesterId || request.auth.uid == request.resource.data.receiverId);
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.requesterId
+        && request.resource.data.requesterId != request.resource.data.receiverId
+        && request.resource.data.friendshipId == friendshipId
+        && request.resource.data.status in ['PENDING', 'BLOCKED']
+        && (request.resource.data.status != 'BLOCKED'
+            || request.resource.data.blockedBy == request.auth.uid)
+        && request.resource.data.keys().hasOnly([
+          'friendshipId', 'requesterId', 'receiverId', 'status',
+          'blockedBy', 'createdAt', 'updatedAt'
+        ]);
 
-      // Chỉ cho phép cập nhật hoặc xóa nếu người dùng là 1 trong 2 bên; nếu đang BLOCKED thì chỉ người chặn (blockedBy) mới được gỡ
-      allow update, delete: if request.auth != null &&
-        (request.auth.uid == resource.data.requesterId || request.auth.uid == resource.data.receiverId) &&
-        (resource.data.status != 'BLOCKED' || resource.data.blockedBy == request.auth.uid);
+      allow update: if signedIn()
+        && (request.auth.uid == resource.data.requesterId
+            || request.auth.uid == resource.data.receiverId)
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.receiverId == resource.data.receiverId
+        && request.resource.data.friendshipId == resource.data.friendshipId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'blockedBy', 'updatedAt'
+        ])
+        && (
+          (request.resource.data.status == 'ACCEPTED'
+            && resource.data.status == 'PENDING'
+            && request.auth.uid == resource.data.receiverId)
+          ||
+          (request.resource.data.status == 'BLOCKED'
+            && request.resource.data.blockedBy == request.auth.uid)
+        );
+
+      allow delete: if signedIn()
+        && (request.auth.uid == resource.data.requesterId
+            || request.auth.uid == resource.data.receiverId)
+        && (resource.data.status != 'BLOCKED'
+            || resource.data.blockedBy == request.auth.uid);
     }
 
-    // Quy tắc cho hội thoại và tin nhắn thời gian thực
     match /chats/{chatId} {
-      // Chỉ thành viên trong mảng participants mới được đọc hoặc cập nhật (lastMessage, unreadCount, typing...)
-      allow read, update: if request.auth != null &&
-        request.auth.uid in resource.data.participants;
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
 
-      // Chỉ cho phép tạo phòng chat nếu người tạo tự đưa mình vào mảng participants
-      allow create: if request.auth != null &&
-        request.auth.uid in request.resource.data.participants;
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants is list
+        && request.resource.data.type in ['DIRECT', 'GROUP']
+        && (
+          (request.resource.data.type == 'DIRECT'
+            && request.resource.data.participants.size() == 2)
+          ||
+          (request.resource.data.type == 'GROUP'
+            && request.resource.data.participants.size() >= 2
+            && request.resource.data.adminIds is list
+            && request.auth.uid in request.resource.data.adminIds)
+        );
+
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.participants
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'participants', 'name', 'avatarUrl', 'lastMessage',
+          'unreadCount', 'lastReadAt', 'typingAt', 'updatedAt'
+        ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name', 'avatarUrl'])
+          || isGroupAdmin()
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants'])
+          || isGroupAdmin()
+          || (resource.data.type == 'DIRECT'
+              && request.resource.data.participants is list
+              && request.resource.data.participants.size() == resource.data.participants.size()
+              && request.resource.data.participants.hasAll(resource.data.participants)
+              && resource.data.participants.hasAll(request.resource.data.participants))
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage'])
+          || (request.resource.data.lastMessage is map
+              && request.resource.data.lastMessage.senderId == request.auth.uid)
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastReadAt'])
+          || request.resource.data.lastReadAt.diff(resource.data.get('lastReadAt', {}))
+              .affectedKeys().hasOnly([request.auth.uid])
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['typingAt'])
+          || request.resource.data.typingAt.diff(resource.data.get('typingAt', {}))
+              .affectedKeys().hasOnly([request.auth.uid])
+        );
 
       allow delete: if false;
 
-      // Sub-collection tin nhắn
       match /messages/{messageId} {
-        // Chỉ thành viên thuộc phòng chat cha mới được đọc tin nhắn
-        allow read: if request.auth != null &&
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow read: if isChatMember(chatId);
 
-        // Chỉ thành viên thuộc phòng chat cha và là người gửi mới được tạo tin nhắn
-        allow create: if request.auth != null &&
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
-          request.resource.data.senderId == request.auth.uid;
+        allow create: if isChatMember(chatId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.type in ['TEXT', 'IMAGE', 'VIDEO', 'VOICE', 'FILE', 'LOCATION']
+          && request.resource.data.content is string
+          && request.resource.data.readBy is list
+          && request.auth.uid in request.resource.data.readBy
+          && request.resource.data.keys().hasOnly([
+            'messageId', 'chatId', 'senderId', 'senderName', 'senderAvatar',
+            'receiverId', 'type', 'content', 'fileMetaData', 'readBy',
+            'createdAt', 'deleted', 'reactions', 'caption'
+          ]);
 
-        // Cho phép cập nhật (đánh dấu đã đọc readBy, thu hồi deleted, reaction) bởi thành viên phòng chat
-        allow update: if request.auth != null &&
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow update: if isChatMember(chatId)
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
+              && request.resource.data.readBy is list
+              && request.resource.data.readBy.hasAll(resource.data.readBy)
+              && request.resource.data.readBy.size() <= resource.data.readBy.size() + 1
+              && request.auth.uid in request.resource.data.readBy
+            )
+            ||
+            (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['deleted', 'content'])
+              && resource.data.senderId == request.auth.uid
+              && request.resource.data.deleted == true
+              && request.resource.data.content in ['', 'Tin nhắn đã bị thu hồi']
+            )
+            ||
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+              && request.resource.data.reactions is map
+              && request.resource.data.reactions
+                .diff(resource.data.get('reactions', {}))
+                .affectedKeys().hasOnly([request.auth.uid])
+            )
+          );
 
         allow delete: if false;
       }
     }
 
-    // Quy tắc cho phòng gọi tín hiệu (Audio / Video Call Signaling)
     match /call_rooms/{callId} {
-      allow read: if request.auth != null &&
-        (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.receiverId);
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.callerId
+            || request.auth.uid == resource.data.receiverId);
 
-      allow create: if request.auth != null &&
-        (request.auth.uid == request.resource.data.callerId || request.auth.uid == request.resource.data.receiverId);
+      allow create: if signedIn()
+        && request.resource.data.callRoomId == callId
+        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.receiverId != request.auth.uid
+        && request.resource.data.callType in ['VOICE', 'VIDEO']
+        && request.resource.data.callStatus == 'RINGING'
+        && request.resource.data.keys().hasOnly([
+          'callRoomId', 'callerId', 'callerName', 'receiverId', 'receiverName',
+          'callType', 'callStatus', 'createdAt', 'updatedAt'
+        ]);
 
-      allow update: if request.auth != null &&
-        (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.receiverId);
+      allow update: if signedIn()
+        && (request.auth.uid == resource.data.callerId
+            || request.auth.uid == resource.data.receiverId)
+        && request.resource.data.callerId == resource.data.callerId
+        && request.resource.data.receiverId == resource.data.receiverId
+        && request.resource.data.callRoomId == resource.data.callRoomId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'callStatus', 'updatedAt', 'durationSeconds', 'endedAt'
+        ])
+        && (
+          (request.resource.data.callStatus == 'CONNECTED'
+            && resource.data.callStatus == 'RINGING')
+          || (request.resource.data.callStatus == 'REJECTED'
+            && resource.data.callStatus == 'RINGING'
+            && request.auth.uid == resource.data.receiverId)
+          || (request.resource.data.callStatus == 'ENDED'
+            && resource.data.callStatus in ['RINGING', 'CONNECTED'])
+        );
 
       allow delete: if false;
     }
