@@ -3,8 +3,6 @@ package com.group12.chatly.ui.profile;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,8 +10,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.PickVisualMediaRequest;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -27,12 +23,11 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.bumptech.glide.Glide;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.group12.chatly.ChatlyApplication;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
-import com.group12.chatly.multimedia.MediaPickerHelper;
 import com.group12.chatly.ui.welcome.WelcomeActivity;
 import com.group12.chatly.utils.AppLockManager;
 import com.group12.chatly.utils.PinManager;
@@ -51,7 +46,7 @@ public class ProfileFragment extends Fragment {
     private SwitchCompat swNotifications, swDarkMode;
 
     private ProfileViewModel profileViewModel;
-    private ActivityResultLauncher<PickVisualMediaRequest> imagePickerLauncher;
+    private AvatarSheetController avatarController;
     private boolean updatingPreferences;
 
     public ProfileFragment() {
@@ -61,7 +56,19 @@ public class ProfileFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        imagePickerLauncher = MediaPickerHelper.registerSingleImagePicker(this, this::uploadAvatar);
+        avatarController = new AvatarSheetController(this, new AvatarSheetController.Host() {
+            @Override public Context getHostContext() { return getContext(); }
+            @Override public ProfileViewModel getProfileViewModel() { return profileViewModel; }
+            @Override public ImageView getAvatarImageView() { return imgAvatar; }
+            @Override public TextView getInitialsTextView() { return tvInitials; }
+            @Override public boolean isHostAlive() { return isAdded() && getContext() != null; }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        if (avatarController != null) avatarController.shutdown();
+        super.onDestroy();
     }
 
     @Override
@@ -123,6 +130,8 @@ public class ProfileFragment extends Fragment {
                             .into(imgAvatar);
                     tvInitials.setVisibility(View.GONE);
                 } else {
+                    if (getContext() != null) Glide.with(this).clear(imgAvatar);
+                    imgAvatar.setImageDrawable(null);
                     tvInitials.setVisibility(View.VISIBLE);
                 }
             } else if (state.isError()) {
@@ -287,50 +296,18 @@ public class ProfileFragment extends Fragment {
                 .show();
     }
 
-    private void showChangePhotoSheet() {
-        if (getContext() == null) return;
-        BottomSheetDialog sheet = new BottomSheetDialog(requireContext());
-        View content = getLayoutInflater().inflate(R.layout.sheet_change_photo, null, false);
-        sheet.setContentView(content);
-
-        View parent = (View) content.getParent();
-        if (parent != null) {
-            parent.setBackgroundColor(Color.TRANSPARENT);
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (profileViewModel != null) {
+            profileViewModel.loadUserProfile();
         }
-
-        content.findViewById(R.id.btn_sheet_close).setOnClickListener(v -> sheet.dismiss());
-        content.findViewById(R.id.row_choose_gallery).setOnClickListener(v -> {
-            sheet.dismiss();
-            MediaPickerHelper.launchSingleImagePicker(imagePickerLauncher);
-        });
-        sheet.show();
     }
 
-    private void uploadAvatar(Uri uri) {
-        if (getContext() == null) return;
-        Toast.makeText(requireContext(), "Uploading avatar...", Toast.LENGTH_SHORT).show();
-        profileViewModel.uploadAvatar(uri, new AuthCallback<String>() {
-            @Override
-            public void onSuccess(String downloadUrl) {
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), "Avatar updated!", Toast.LENGTH_SHORT).show();
-                    if (imgAvatar != null) {
-                        Glide.with(ProfileFragment.this)
-                                .load(downloadUrl)
-                                .circleCrop()
-                                .into(imgAvatar);
-                        if (tvInitials != null) tvInitials.setVisibility(View.GONE);
-                    }
-                }
-            }
-
-            @Override
-            public void onFailure(String errorMessage) {
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), "Failed: " + errorMessage, Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
+    private void showChangePhotoSheet() {
+        if (avatarController != null && getContext() != null) {
+            avatarController.showSheet(getLayoutInflater());
+        }
     }
 
     private void showLogoutDialog() {
@@ -356,6 +333,9 @@ public class ProfileFragment extends Fragment {
     private void logout() {
         PinManager.getInstance(requireContext()).clear();
         AppLockManager.reset();
+        if (ChatlyApplication.getInstance() != null) {
+            ChatlyApplication.getInstance().uninitCallService();
+        }
         profileViewModel.logout();
 
         Intent intent = new Intent(requireContext(), WelcomeActivity.class);

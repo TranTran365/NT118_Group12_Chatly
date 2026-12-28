@@ -305,6 +305,17 @@ public class AuthRepository {
                         if (snapshot != null && snapshot.exists()) {
                             User user = snapshot.toObject(User.class);
                             if (user != null) {
+                                String authEmail = firebaseUser.getEmail();
+                                if (authEmail != null && !authEmail.trim().isEmpty()
+                                        && !authEmail.trim().equalsIgnoreCase(user.getEmail())) {
+                                    user.setEmail(authEmail.trim());
+                                    java.util.Map<String, Object> emailSync = new java.util.HashMap<>();
+                                    emailSync.put("email", user.getEmail());
+                                    emailSync.put("emailLower", user.getEmailLower());
+                                    firestore.collection(COLLECTION_USERS)
+                                            .document(firebaseUser.getUid())
+                                            .update(emailSync);
+                                }
                                 if (callbackDispatched.compareAndSet(false, true)) {
                                     callback.onSuccess(user);
                                 }
@@ -550,6 +561,53 @@ public class AuthRepository {
                     } else {
                         String msg = task.getException() != null ? task.getException().getMessage() : "Upload failed.";
                         callback.onFailure(msg);
+                    }
+                });
+    }
+
+    /**
+     * Removes the user's avatar URL from Firestore and deletes the stored avatar image if present.
+     */
+    public void removeAvatar(@NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No authenticated user.");
+            return;
+        }
+
+        String uid = firebaseUser.getUid();
+        firestore.collection(COLLECTION_USERS)
+                .document(uid)
+                .update("avatarUrl", "")
+                .addOnSuccessListener(aVoid -> {
+                    try {
+                        StorageRepository.getInstance().deleteAvatar(uid, null);
+                    } catch (Exception ignored) {
+                    }
+                    callback.onSuccess(null);
+                })
+                .addOnFailureListener(e -> callback.onFailure(
+                        e != null && e.getMessage() != null ? e.getMessage() : "Failed to remove avatar."));
+    }
+
+    /**
+     * Realtime listener for a single user document (presence, displayName, avatarUrl).
+     */
+    public com.google.firebase.firestore.ListenerRegistration listenUserById(
+            @NonNull String uid,
+            @NonNull AuthCallback<User> callback) {
+        return firestore.collection(COLLECTION_USERS)
+                .document(uid)
+                .addSnapshotListener((doc, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    if (doc != null && doc.exists()) {
+                        User user = doc.toObject(User.class);
+                        if (user != null) {
+                            callback.onSuccess(user);
+                        }
                     }
                 });
     }

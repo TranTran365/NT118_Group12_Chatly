@@ -166,4 +166,20 @@ public class AuthRepositoryUnitTest {
 
         assertTrue(failureCalled[0]);
     }
+
+    @Test
+    public void testRemoveAvatar_whenNotLoggedIn_callsOnFailure() {
+        when(mockAuth.getCurrentUser()).thenReturn(null);
+
+        final boolean[] failureCalled = {false};
+        authRepository.removeAvatar(new AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) { }
+            @Override public void onFailure(String errorMessage) {
+                failureCalled[0] = true;
+                assertEquals("No authenticated user.", errorMessage);
+            }
+        });
+
+        assertTrue(failureCalled[0]);
+    }
 }
