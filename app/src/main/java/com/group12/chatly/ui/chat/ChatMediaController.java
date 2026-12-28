@@ -275,7 +275,7 @@ final class ChatMediaController {
     }
 
     private void sendUploadedMessage(Message message) {
-        chatRepository.sendMessage(chatId, receiverId, message, new AuthCallback<Void>() {
+        chatRepository.sendChatMessage(chatId, message, new AuthCallback<Void>() {
             @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
             @Override public void onFailure(String error) {
                 // If the user cancels, a trusted cleanup job must remove the orphaned object.
@@ -380,7 +380,7 @@ final class ChatMediaController {
                             meta.put("longitude", longitude);
                             meta.put("accuracy", (double) accuracy);
                             meta.put("address", coordinates);
-                            chatRepository.sendMessage(chatId, receiverId,
+                            chatRepository.sendChatMessage(chatId,
                                     newMessage(Message.TYPE_LOCATION, coordinates, meta), new AuthCallback<Void>() {
                                         @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
                                         @Override public void onFailure(String error) { showMessage(R.string.chat_media_send_failed); }

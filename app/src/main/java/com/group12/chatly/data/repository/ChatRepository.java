@@ -137,46 +137,46 @@ public class ChatRepository {
                                           @Nullable Uri avatarUri,
                                           @NonNull List<String> memberIds,
                                           @NonNull AuthCallback<Chat> callback) {
-        if (avatarUri == null) {
-            createGroupChat(currentUserId, groupName, "", memberIds, callback);
-            return;
-        }
-
         String chatId = "group_" + UUID.randomUUID().toString();
         List<String> allParticipants = new ArrayList<>(memberIds);
         if (!allParticipants.contains(currentUserId)) {
             allParticipants.add(currentUserId);
         }
 
-        storageRepository.uploadGroupAvatar(chatId, avatarUri, new StorageCallback<String>() {
-            @Override
-            public void onProgress(int percentage) {
-            }
+        Chat groupChat = new Chat(chatId, Chat.TYPE_GROUP, allParticipants);
+        groupChat.setName(groupName);
+        groupChat.setAvatarUrl("");
+        groupChat.setAdminIds(Collections.singletonList(currentUserId));
+        Map<String, Long> unread = new HashMap<>();
+        for (String pid : allParticipants) unread.put(pid, 0L);
+        groupChat.setUnreadCount(unread);
 
-            @Override
-            public void onSuccess(String downloadUrl) {
-                Chat groupChat = new Chat(chatId, Chat.TYPE_GROUP, allParticipants);
-                groupChat.setName(groupName);
-                groupChat.setAvatarUrl(downloadUrl != null ? downloadUrl : "");
-                groupChat.setAdminIds(Collections.singletonList(currentUserId));
-                Map<String, Long> unread = new HashMap<>();
-                for (String pid : allParticipants) {
-                    unread.put(pid, 0L);
-                }
-                groupChat.setUnreadCount(unread);
+        firestore.collection(COLLECTION_CHATS).document(chatId).set(groupChat)
+                .addOnSuccessListener(unused -> {
+                    if (avatarUri == null) {
+                        callback.onSuccess(groupChat);
+                        return;
+                    }
+                    storageRepository.uploadGroupAvatar(chatId, avatarUri, new StorageCallback<String>() {
+                        @Override public void onProgress(int percentage) { }
 
-                firestore.collection(COLLECTION_CHATS)
-                        .document(chatId)
-                        .set(groupChat)
-                        .addOnSuccessListener(aVoid -> callback.onSuccess(groupChat))
-                        .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
-            }
+                        @Override public void onSuccess(String downloadUrl) {
+                            firestore.collection(COLLECTION_CHATS).document(chatId)
+                                    .update("avatarUrl", downloadUrl, "updatedAt", FieldValue.serverTimestamp())
+                                    .addOnSuccessListener(done -> {
+                                        groupChat.setAvatarUrl(downloadUrl);
+                                        callback.onSuccess(groupChat);
+                                    })
+                                    .addOnFailureListener(error -> callback.onFailure(
+                                            "Group was created but avatar could not be saved: " + error.getMessage()));
+                        }
 
-            @Override
-            public void onFailure(String errorMessage) {
-                callback.onFailure("Failed to upload group avatar: " + errorMessage);
-            }
-        });
+                        @Override public void onFailure(String errorMessage) {
+                            callback.onFailure("Group was created but avatar upload failed: " + errorMessage);
+                        }
+                    });
+                })
+                .addOnFailureListener(error -> callback.onFailure(error.getMessage()));
     }
 
     /**
@@ -709,6 +709,30 @@ public class ChatRepository {
                     callback.onSuccess(users);
                 })
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /** Routes an attachment to the direct or group send path using the persisted chat type. */
+    public void sendChatMessage(@NonNull String chatId,
+                                @NonNull Message message,
+                                @NonNull AuthCallback<Void> callback) {
+        getChatById(chatId, new AuthCallback<Chat>() {
+            @Override public void onSuccess(Chat chat) {
+                if (Chat.TYPE_GROUP.equals(chat.getType())) {
+                    sendGroupMessage(chatId, chat.getParticipants(), message, callback);
+                    return;
+                }
+                String receiverId = chat.otherMemberId(message.getSenderId());
+                if (receiverId == null) {
+                    callback.onFailure("The chat does not contain another participant.");
+                    return;
+                }
+                sendMessage(chatId, receiverId, message, callback);
+            }
+
+            @Override public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
     }
 
     public void getUserById(String uid, AuthCallback<User> callback) {
