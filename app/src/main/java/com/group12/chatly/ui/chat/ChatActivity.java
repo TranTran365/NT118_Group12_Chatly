@@ -1,6 +1,7 @@
 package com.group12.chatly.ui.chat;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,15 +30,26 @@ import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Friendship;
 import com.group12.chatly.data.model.Message;
-
+import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.CallRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.data.repository.ContactRepository;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.ui.call.OutgoingCallActivity;
+import com.group12.chatly.ui.call.OutgoingVideoCallActivity;
+import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 public class ChatActivity extends AppCompatActivity implements AttachmentBottomSheet.Listener {
 
     public static final String EXTRA_TARGET_USER_ID = "extra_target_user_id";
@@ -49,13 +61,19 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
     private static final long TYPING_IDLE_MS = 3000;     // ngừng gõ 3s thì tắt
     private static final long TYPING_EXPIRE_MS = 6000;   // người kia im 6s thì tự ẩn "typing…"
+    private static final int INITIAL_MESSAGE_PAGE_SIZE = 50;
+    private static final int HISTORY_PAGE_SIZE = 30;
 
     private String currentUserId;
+    private String currentUserName = "";
+    private String currentUserAvatar = "";
     private String targetUserId;
     private String targetUserName;
     private String chatId;
     private boolean isGroup = false;
-    private List<String> groupParticipantIds = new java.util.ArrayList<>();
+    private boolean isPeerOnline = false;
+    private boolean isChatBlocked = false;
+    private List<String> groupParticipantIds = new ArrayList<>();
 
     private RecyclerView rcvMessages;
     private EditText etMessage;
@@ -69,6 +87,13 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private ChatRepository chatRepository;
     private ListenerRegistration messageListenerRegistration;
     private ListenerRegistration chatListenerRegistration;
+    private ListenerRegistration peerListenerRegistration;
+
+    private DocumentSnapshot oldestLoadedDoc;
+    private boolean hasMoreHistory = true;
+    private boolean isLoadingMoreHistory = false;
+    private final List<Message> historicalMessages = new ArrayList<>();
+    private final List<Message> liveMessages = new ArrayList<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable stopTypingRunnable = this::stopTyping;
@@ -131,6 +156,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         setupRecyclerView();
         mediaController = new ChatMediaController(this, savedInstanceState, chatId, currentUserId,
                 targetUserId, chatRepository, messageAdapter);
+        loadCurrentUserProfile();
         setupListeners();
         listenMessages();
         listenChatState();
@@ -193,29 +219,50 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                 }
             });
         } else {
-            chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
-                @Override
-                public void onSuccess(com.group12.chatly.data.model.User user) {
-                    if (user != null && !isFinishing() && !isDestroyed()) {
-                        if (!TextUtils.isEmpty(user.getDisplayName())) {
-                            tvUserName.setText(user.getDisplayName());
+            peerListenerRegistration = AuthRepository.getInstance().listenUserById(targetUserId,
+                    new AuthCallback<User>() {
+                        @Override
+                        public void onSuccess(User user) {
+                            if (user == null || isFinishing() || isDestroyed()) return;
+                            isPeerOnline = user.isOnline();
+                            if (!TextUtils.isEmpty(user.getDisplayName())) {
+                                targetUserName = user.getDisplayName();
+                                tvUserName.setText(targetUserName);
+                            }
+                            if (!TextUtils.isEmpty(user.getAvatarUrl()) && imgAvatar != null) {
+                                com.bumptech.glide.Glide.with(ChatActivity.this)
+                                        .load(user.getAvatarUrl())
+                                        .circleCrop()
+                                        .into(imgAvatar);
+                            }
+                            updateIdleStatusText();
                         }
-                        if (!TextUtils.isEmpty(user.getAvatarUrl()) && imgAvatar != null) {
-                            com.bumptech.glide.Glide.with(ChatActivity.this)
-                                    .load(user.getAvatarUrl())
-                                    .circleCrop()
-                                    .into(imgAvatar);
-                        }
-                    }
-                }
 
-                @Override
-                public void onFailure(String errorMessage) {
-                }
-            });
+                        @Override
+                        public void onFailure(String errorMessage) {
+                        }
+                    });
         }
 
         emojiPicker = new EmojiPickerController(findViewById(R.id.layoutEmojiPicker), etMessage);
+    }
+
+    private void loadCurrentUserProfile() {
+        AuthRepository.getInstance().getCurrentUserProfile(new AuthCallback<User>() {
+            @Override
+            public void onSuccess(User user) {
+                if (user == null || isFinishing() || isDestroyed()) return;
+                currentUserName = user.getDisplayName() != null ? user.getDisplayName() : "";
+                currentUserAvatar = user.getAvatarUrl() != null ? user.getAvatarUrl() : "";
+                if (mediaController != null) {
+                    mediaController.setSenderProfile(currentUserName, currentUserAvatar);
+                }
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+            }
+        });
     }
 
     private void toggleEmojiPicker() {
@@ -263,6 +310,10 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 super.onScrolled(recyclerView, dx, dy);
+                if (dy < 0 && !recyclerView.canScrollVertically(-1)
+                        && hasMoreHistory && !isLoadingMoreHistory && oldestLoadedDoc != null) {
+                    loadOlderMessages();
+                }
                 if (btnScrollBottom != null && !recyclerView.canScrollVertically(1)) {
                     // Chỉ gọi markAsRead nếu nút "New message" đang hiện
                     if (btnScrollBottom.getVisibility() == View.VISIBLE) {
@@ -279,11 +330,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
 
-        // The call SDK still requires project credentials and an authenticated service lifecycle.
-        findViewById(R.id.btnCallVoice).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
-        findViewById(R.id.btnCallVideo).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnCallVoice).setOnClickListener(v -> initiateCall(false));
+        findViewById(R.id.btnCallVideo).setOnClickListener(v -> initiateCall(true));
 
         findViewById(R.id.btnEmoji).setOnClickListener(v -> toggleEmojiPicker());
         etMessage.setOnClickListener(v -> {
@@ -328,9 +376,56 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         });
     }
 
+    private void initiateCall(boolean isVideo) {
+        if (isGroup || TextUtils.isEmpty(targetUserId)) {
+            Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (isChatBlocked) {
+            Toast.makeText(this, R.string.friend_profile_blocked_about, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String peerName = !TextUtils.isEmpty(targetUserName) ? targetUserName : getString(R.string.chats_unknown_user);
+        if (ZegoCallHelper.isInitialized()) {
+            ZegoSendCallInvitationButton button = new ZegoSendCallInvitationButton(this);
+            if (isVideo) {
+                ZegoCallHelper.setupVideoCallButton(button, targetUserId, peerName);
+            } else {
+                ZegoCallHelper.setupVoiceCallButton(button, targetUserId, peerName);
+            }
+            button.performClick();
+            return;
+        }
+
+        String callerName = !TextUtils.isEmpty(currentUserName) ? currentUserName : getString(R.string.chats_unknown_user);
+        String callType = isVideo ? CallRepository.CALL_TYPE_VIDEO : CallRepository.CALL_TYPE_VOICE;
+        CallRepository.getInstance().createCallRoom(currentUserId, callerName, targetUserId, peerName, callType,
+                new AuthCallback<String>() {
+                    @Override
+                    public void onSuccess(String callRoomId) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Intent intent = new Intent(ChatActivity.this,
+                                isVideo ? OutgoingVideoCallActivity.class : OutgoingCallActivity.class);
+                        intent.putExtra("call_room_id", callRoomId);
+                        intent.putExtra("callee_id", targetUserId);
+                        intent.putExtra("callee_name", peerName);
+                        startActivity(intent);
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        Toast.makeText(ChatActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+
     private void sendMessageText(String text) {
+        if (isChatBlocked) {
+            Toast.makeText(this, R.string.friend_profile_blocked_about, Toast.LENGTH_SHORT).show();
+            return;
+        }
         etMessage.setText(""); // ô trống -> TextWatcher tự tắt trạng thái gõ
-        Message msg = Message.newText(currentUserId, "", "", text);
+        Message msg = Message.newText(currentUserId, currentUserName, currentUserAvatar, text);
 
         AuthCallback<Void> sendCallback = new AuthCallback<Void>() {
             @Override
@@ -354,44 +449,96 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     }
 
     private void listenMessages() {
-        messageListenerRegistration = chatRepository.listenForMessages(chatId, new ChatRepository.MessagesListener() {
-            @Override
-            public void onMessagesUpdated(List<Message> messages) {
-                boolean atBottom = !rcvMessages.canScrollVertically(1);
-                boolean isFirstLoad = messageAdapter.getItemCount() == 0;
+        messageListenerRegistration = chatRepository.listenRecentMessages(chatId, INITIAL_MESSAGE_PAGE_SIZE,
+                new ChatRepository.RecentMessagesListener() {
+                    @Override
+                    public void onMessagesUpdated(List<Message> messages, DocumentSnapshot oldestDoc) {
+                        boolean atBottom = !rcvMessages.canScrollVertically(1);
+                        boolean isFirstLoad = messageAdapter.getItemCount() == 0;
 
-                messageAdapter.setMessages(messages);
-
-                if (!messages.isEmpty()) {
-                    Message last = messages.get(messages.size() - 1);
-                    boolean isMyMessage = currentUserId.equals(last.getSenderId());
-
-                    if (isFirstLoad) {
-                        rcvMessages.scrollToPosition(messageAdapter.getItemCount() - 1);
-                    } else if (atBottom || isMyMessage) {
-                        rcvMessages.smoothScrollToPosition(messageAdapter.getItemCount() - 1);
-                        if (btnScrollBottom != null) btnScrollBottom.setVisibility(View.GONE);
-                    } else {
-                        // Đang đọc tin cũ mà có tin mới tới -> hiện nút "New message ↓"
-                        if (btnScrollBottom != null) btnScrollBottom.setVisibility(View.VISIBLE);
-                    }
-
-                    // Tin cuối là của người kia: coi như đã đọc nếu màn hình đang hiển thị VÀ đang ở đáy
-                    if (!isMyMessage) {
-                        if ((atBottom || isFirstLoad) && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
-                            chatRepository.markAsRead(chatId, currentUserId);
+                        if (oldestLoadedDoc == null && oldestDoc != null) {
+                            oldestLoadedDoc = oldestDoc;
+                            hasMoreHistory = messages.size() >= INITIAL_MESSAGE_PAGE_SIZE;
                         }
-                        handler.removeCallbacks(hideTypingRunnable);
-                        showTypingStatus(false);
-                    }
-                }
-            }
 
-            @Override
-            public void onError(String error) {
-                Toast.makeText(ChatActivity.this, error, Toast.LENGTH_SHORT).show();
-            }
-        });
+                        liveMessages.clear();
+                        liveMessages.addAll(messages);
+                        List<Message> merged = mergeMessages(historicalMessages, liveMessages);
+                        messageAdapter.setMessages(merged);
+
+                        if (!merged.isEmpty()) {
+                            Message last = merged.get(merged.size() - 1);
+                            boolean isMyMessage = currentUserId.equals(last.getSenderId());
+
+                            if (isFirstLoad) {
+                                rcvMessages.scrollToPosition(messageAdapter.getItemCount() - 1);
+                            } else if (atBottom || isMyMessage) {
+                                rcvMessages.smoothScrollToPosition(messageAdapter.getItemCount() - 1);
+                                if (btnScrollBottom != null) btnScrollBottom.setVisibility(View.GONE);
+                            } else {
+                                // Đang đọc tin cũ mà có tin mới tới -> hiện nút "New message ↓"
+                                if (btnScrollBottom != null) btnScrollBottom.setVisibility(View.VISIBLE);
+                            }
+
+                            // Tin cuối là của người kia: coi như đã đọc nếu màn hình đang hiển thị VÀ đang ở đáy
+                            if (!isMyMessage) {
+                                if ((atBottom || isFirstLoad) && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                                    chatRepository.markAsRead(chatId, currentUserId);
+                                }
+                                handler.removeCallbacks(hideTypingRunnable);
+                                showTypingStatus(false);
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        Toast.makeText(ChatActivity.this, error, Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+
+    private void loadOlderMessages() {
+        isLoadingMoreHistory = true;
+        int prevItemCount = messageAdapter.getItemCount();
+        chatRepository.loadMoreMessages(chatId, oldestLoadedDoc, HISTORY_PAGE_SIZE,
+                new ChatRepository.PaginatedMessagesCallback() {
+                    @Override
+                    public void onSuccess(List<Message> olderPage, DocumentSnapshot newLastDoc) {
+                        isLoadingMoreHistory = false;
+                        if (isFinishing() || isDestroyed()) return;
+                        if (olderPage.isEmpty() || newLastDoc == null) {
+                            hasMoreHistory = false;
+                            return;
+                        }
+                        oldestLoadedDoc = newLastDoc;
+                        hasMoreHistory = olderPage.size() >= HISTORY_PAGE_SIZE;
+
+                        historicalMessages.addAll(0, olderPage);
+                        List<Message> merged = mergeMessages(historicalMessages, liveMessages);
+                        messageAdapter.setMessages(merged);
+                        int added = messageAdapter.getItemCount() - prevItemCount;
+                        if (added > 0) {
+                            rcvMessages.scrollToPosition(added);
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        isLoadingMoreHistory = false;
+                    }
+                });
+    }
+
+    private static List<Message> mergeMessages(List<Message> older, List<Message> recent) {
+        Map<String, Message> byId = new LinkedHashMap<>();
+        for (Message m : older) {
+            if (m != null && m.getMessageId() != null) byId.put(m.getMessageId(), m);
+        }
+        for (Message m : recent) {
+            if (m != null && m.getMessageId() != null) byId.put(m.getMessageId(), m);
+        }
+        return new ArrayList<>(byId.values());
     }
 
     /** Theo dõi document chat: người kia đã đọc đến đâu (✓✓) và có đang gõ không. */
@@ -460,9 +607,11 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     }
 
     private void showTypingStatus(boolean typing) {
-        tvUserStatus.setText(typing
-                ? R.string.chat_status_typing
-                : R.string.chat_status_online);
+        if (typing && !isChatBlocked) {
+            tvUserStatus.setText(R.string.chat_status_typing);
+        } else {
+            updateIdleStatusText();
+        }
 
         if (messageAdapter == null) return;
         // Đang ở cuối danh sách thì cuộn theo để thấy bong bóng; đang đọc tin cũ thì không kéo đi
@@ -473,10 +622,52 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         }
     }
 
+    private void updateIdleStatusText() {
+        if (isChatBlocked) {
+            tvUserStatus.setText(R.string.friend_profile_blocked_about);
+        } else if (isGroup) {
+            tvUserStatus.setText(getResources().getQuantityString(
+                    R.plurals.create_group_people_count,
+                    groupParticipantIds.size(), groupParticipantIds.size()));
+        } else {
+            tvUserStatus.setText(isPeerOnline
+                    ? R.string.chat_status_online
+                    : R.string.friend_profile_offline);
+        }
+    }
+
+    private void checkBlockedState() {
+        if (isGroup || TextUtils.isEmpty(targetUserId)) return;
+        ContactRepository.getInstance().getFriendship(currentUserId, targetUserId,
+                new AuthCallback<Friendship>() {
+                    @Override
+                    public void onSuccess(Friendship friendship) {
+                        if (isFinishing() || isDestroyed()) return;
+                        boolean blocked = friendship != null && Friendship.STATUS_BLOCKED.equals(friendship.getStatus());
+                        applyBlockedInputState(blocked);
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                    }
+                });
+    }
+
+    private void applyBlockedInputState(boolean blocked) {
+        isChatBlocked = blocked;
+        etMessage.setEnabled(!blocked);
+        btnSend.setEnabled(!blocked);
+        btnAttachment.setEnabled(!blocked);
+        if (btnCamera != null) btnCamera.setEnabled(!blocked);
+        if (btnMic != null) btnMic.setEnabled(!blocked);
+        updateIdleStatusText();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         if (chatRepository != null) chatRepository.markAsRead(chatId, currentUserId);
+        checkBlockedState();
     }
 
     @Override
@@ -508,10 +699,17 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         if (chatListenerRegistration != null) {
             chatListenerRegistration.remove();
         }
+        if (peerListenerRegistration != null) {
+            peerListenerRegistration.remove();
+        }
     }
 
     @Override
     public void onAttachmentOption(AttachmentBottomSheet.Option option) {
+        if (isChatBlocked) {
+            Toast.makeText(this, R.string.friend_profile_blocked_about, Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (mediaController != null) mediaController.onAttachmentOption(option);
     }
 }

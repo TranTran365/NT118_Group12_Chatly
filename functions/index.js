@@ -83,12 +83,14 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
     );
 
     const tokens = [];
+    const tokenOwners = [];
     userDocs.forEach((doc) => {
       if (doc.exists) {
         const u = doc.data();
         if (u && u.notificationsEnabled !== false &&
             typeof u.fcmToken === "string" && u.fcmToken.trim().length > 0) {
           tokens.push(u.fcmToken.trim());
+          tokenOwners.push(doc.id);
         }
       }
     });
@@ -107,6 +109,8 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
       },
       data: {
         chatId: String(chatId),
+        chatType: isGroup ? "GROUP" : "DIRECT",
+        groupName: isGroup ? String(groupName) : "",
         messageId: String(messageId),
         senderId: String(senderId),
         senderName: String(senderName),
@@ -127,7 +131,87 @@ exports.onChatMessageCreated = onDocumentCreated("chats/{chatId}/messages/{messa
 
     const response = await admin.messaging().sendEachForMulticast(payload);
     console.log(`FCM Multicast sent: ${response.successCount} succeeded, ${response.failureCount} failed.`);
+
+    // Dọn dẹp các FCM token đã hết hạn / gỡ cài đặt app
+    if (response.failureCount > 0 && Array.isArray(response.responses)) {
+      const cleanupOps = [];
+      response.responses.forEach((res, idx) => {
+        if (!res.success && res.error) {
+          const code = res.error.code;
+          if (code === "messaging/registration-token-not-registered" ||
+              code === "messaging/invalid-registration-token") {
+            const uid = tokenOwners[idx];
+            if (uid) {
+              cleanupOps.push(
+                admin.firestore().collection("users").doc(uid).update({ fcmToken: "" })
+              );
+            }
+          }
+        }
+      });
+      if (cleanupOps.length > 0) {
+        await Promise.allSettled(cleanupOps);
+      }
+    }
   } catch (error) {
     console.error("Error in onChatMessageCreated function:", error);
+  }
+});
+
+/**
+ * Cloud Function triggered when a new call_rooms document is created.
+ * Sends a high-priority FCM push notification to the receiver when status is RINGING.
+ */
+exports.onCallRoomCreated = onDocumentCreated("call_rooms/{callId}", async (event) => {
+  try {
+    const snapshot = event.data;
+    if (!snapshot) return;
+
+    const room = snapshot.data();
+    if (!room || room.callStatus !== "RINGING") return;
+
+    const callRoomId = room.callRoomId || event.params.callId;
+    const callerId = room.callerId || "";
+    const callerName = room.callerName || "Chatly User";
+    const receiverId = room.receiverId;
+    const callType = room.callType === "VIDEO" ? "VIDEO" : "VOICE";
+
+    if (!receiverId || receiverId === callerId) return;
+
+    const userDoc = await admin.firestore().collection("users").doc(receiverId).get();
+    if (!userDoc.exists) return;
+
+    const u = userDoc.data();
+    if (!u || u.notificationsEnabled === false ||
+        typeof u.fcmToken !== "string" || u.fcmToken.trim().length === 0) {
+      return;
+    }
+
+    const title = callType === "VIDEO" ? `${callerName} (Video Call)` : `${callerName} (Voice Call)`;
+    const body = callType === "VIDEO" ? "Cuộc gọi video đến..." : "Cuộc gọi thoại đến...";
+
+    await admin.messaging().send({
+      token: u.fcmToken.trim(),
+      notification: { title, body },
+      data: {
+        type: callType === "VIDEO" ? "CALL_VIDEO" : "CALL_VOICE",
+        callRoomId: String(callRoomId),
+        callerId: String(callerId),
+        callerName: String(callerName),
+        callType: String(callType),
+        title,
+        body
+      },
+      android: {
+        priority: "high",
+        notification: {
+          channelId: "chatly_messages_channel",
+          sound: "default",
+          priority: "high"
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Error in onCallRoomCreated function:", error);
   }
 });

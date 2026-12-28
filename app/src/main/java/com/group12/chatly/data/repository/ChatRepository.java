@@ -530,6 +530,11 @@ public class ChatRepository {
         void onError(String error);
     }
 
+    public interface RecentMessagesListener {
+        void onMessagesUpdated(List<Message> messages, @Nullable DocumentSnapshot oldestDoc);
+        void onError(String error);
+    }
+
     public interface ChatsListener {
         void onChatsUpdated(List<Chat> chats);
         void onError(String error);
@@ -640,6 +645,40 @@ public class ChatRepository {
                             }
                         }
                         listener.onMessagesUpdated(messages);
+                    }
+                });
+    }
+
+    /**
+     * Listens to the most recent N messages in real time and exposes the oldest snapshot
+     * cursor so the caller can paginate older history with {@link #loadMoreMessages}.
+     */
+    public ListenerRegistration listenRecentMessages(@NonNull String chatId,
+                                                     int limit,
+                                                     @NonNull RecentMessagesListener listener) {
+        int pageLimit = limit > 0 ? limit : 50;
+        return firestore.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .collection(SUB_COLLECTION_MESSAGES)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .limitToLast(pageLimit)
+                .addSnapshotListener((value, error) -> {
+                    if (error != null) {
+                        listener.onError(error.getMessage());
+                        return;
+                    }
+                    if (value != null) {
+                        List<DocumentSnapshot> docs = value.getDocuments();
+                        DocumentSnapshot oldestDoc = docs.isEmpty() ? null : docs.get(0);
+                        List<Message> messages = new ArrayList<>();
+                        for (DocumentSnapshot doc : docs) {
+                            Message msg = doc.toObject(Message.class, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE);
+                            if (msg != null) {
+                                msg.setMessageId(doc.getId());
+                                messages.add(msg);
+                            }
+                        }
+                        listener.onMessagesUpdated(messages, oldestDoc);
                     }
                 });
     }

@@ -20,6 +20,8 @@ import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import com.group12.chatly.MainActivity;
 import com.group12.chatly.R;
+import com.group12.chatly.ui.call.IncomingCallActivity;
+import com.group12.chatly.ui.call.IncomingVideoCallActivity;
 import com.group12.chatly.ui.chat.ChatActivity;
 
 import java.util.Map;
@@ -72,6 +74,11 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
         // Check data payload (overrides or supplements notification)
         Map<String, String> data = remoteMessage.getData();
         if (data != null && !data.isEmpty()) {
+            FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+            String senderId = data.get("senderId");
+            if (currentUser != null && currentUser.getUid().equals(senderId)) {
+                return;
+            }
             if (title == null && data.containsKey("title")) {
                 title = data.get("title");
             }
@@ -90,9 +97,27 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
                 .getBoolean("notifications_enabled", true)) return;
 
         Intent intent;
+        String type = data != null ? data.get("type") : null;
+        String chatId = data != null ? data.get("chatId") : null;
+        String chatType = data != null ? data.get("chatType") : null;
         String senderId = data != null ? data.get("senderId") : null;
-        if (senderId != null) {
+
+        if ("CALL_VOICE".equals(type) || "CALL_VIDEO".equals(type)) {
+            boolean isVideo = "CALL_VIDEO".equals(type);
+            intent = new Intent(this, isVideo ? IncomingVideoCallActivity.class : IncomingCallActivity.class);
+            intent.putExtra("call_room_id", data.get("callRoomId"));
+            intent.putExtra("caller_id", data.get("callerId"));
+            intent.putExtra("caller_name", data.get("callerName"));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        } else if ("GROUP".equals(chatType) || (chatId != null && chatId.startsWith("group_"))) {
             intent = new Intent(this, ChatActivity.class);
+            intent.putExtra(ChatActivity.EXTRA_CHAT_ID, chatId);
+            intent.putExtra(ChatActivity.EXTRA_IS_GROUP, true);
+            intent.putExtra(ChatActivity.EXTRA_GROUP_NAME, data.get("groupName"));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        } else if (senderId != null) {
+            intent = new Intent(this, ChatActivity.class);
+            if (chatId != null) intent.putExtra(ChatActivity.EXTRA_CHAT_ID, chatId);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, senderId);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, data.get("senderName"));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
