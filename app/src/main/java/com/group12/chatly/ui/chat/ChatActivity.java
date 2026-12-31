@@ -120,6 +120,14 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private String replyTo;
 
+    void toggleTranslation(String messageId, String text) {
+        messageAdapter.toggleTranslation(messageId, text, this);
+    }
+
+    boolean isTranslated(String messageId) {
+        return messageAdapter.isTranslated(messageId);
+    }
+
     public void startReply(String text) {
         replyTo = text.length() > 80 ? text.substring(0, 80) + "…" : text;
         TextView bar = findViewById(R.id.tvReplyBar);

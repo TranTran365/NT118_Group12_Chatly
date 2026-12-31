@@ -151,6 +151,19 @@ public class MessageActionsDialogFragment extends DialogFragment {
             ((ChatActivity) requireActivity()).startReply(previewText());
             dismiss();
         });
+
+        View actionTranslate = view.findViewById(R.id.action_translate);
+        boolean canTranslate = Message.TYPE_TEXT.equals(type) && !TextUtils.isEmpty(content);
+        actionTranslate.setVisibility(canTranslate ? View.VISIBLE : View.GONE);
+        if (canTranslate) {
+            ChatActivity chat = (ChatActivity) requireActivity();
+            ((TextView) view.findViewById(R.id.tv_action_translate))
+                    .setText(chat.isTranslated(messageId) ? "Hide translation" : "Translate");
+            actionTranslate.setOnClickListener(v -> {
+                chat.toggleTranslation(messageId, content);
+                dismiss();
+            });
+        }
     }
 
     /** Tin chữ/caption: hiện nội dung; ảnh/video không caption: hiện "Photo"/"Video". */

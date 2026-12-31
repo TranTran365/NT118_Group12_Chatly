@@ -62,6 +62,70 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private boolean showTyping = false;
     private String playingVoice;
 
+    private final Map<String, CharSequence> translations = new HashMap<>();
+    private RecyclerView recycler;
+
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView rv) {
+        recycler = rv;
+    }
+
+    public boolean isTranslated(String messageId) {
+        return translations.containsKey(messageId);
+    }
+
+    public void toggleTranslation(String messageId, String text, Context context) {
+        if (translations.remove(messageId) != null) {
+            refreshMessage(messageId);
+            return;
+        }
+        Context app = context.getApplicationContext();
+        translations.put(messageId, "Translating…");
+        refreshMessage(messageId);
+        MessageTranslator.translate(text, new MessageTranslator.Callback() {
+            @Override
+            public void onResult(String translated, String targetName) {
+                if (!translations.containsKey(messageId)) return;
+                android.text.SpannableString s =
+                        new android.text.SpannableString(translated + "\nTranslated to " + targetName);
+                int from = translated.length() + 1;
+                s.setSpan(new android.text.style.RelativeSizeSpan(0.75f), from, s.length(), 0);
+                s.setSpan(new android.text.style.ForegroundColorSpan(
+                        ContextCompat.getColor(app, R.color.brand_primary)), from, s.length(), 0);
+                translations.put(messageId, s);
+                refreshMessage(messageId);
+            }
+
+            @Override
+            public void onError(String message) {
+                translations.remove(messageId);
+                refreshMessage(messageId);
+                android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void refreshMessage(String messageId) {
+        for (int i = 0; i < displayList.size(); i++) {
+            Message m = displayList.get(i).message;
+            if (m != null && messageId.equals(m.getMessageId())) {
+                notifyItemChanged(i);
+                int pos = i;
+                if (recycler != null && i == displayList.size() - 1) {
+                    recycler.post(() -> recycler.smoothScrollToPosition(pos));
+                }
+                return;
+            }
+        }
+    }
+
+    private void bindTranslation(View item, Message msg) {
+        TextView view = item.findViewById(R.id.tvTranslation);
+        CharSequence s = msg.isDeleted() ? null : translations.get(msg.getMessageId());
+        view.setVisibility(s == null ? View.GONE : View.VISIBLE);
+        view.setText(s);
+    }
+
     private boolean groupMode;
     private final Map<String, Member> members = new HashMap<>();
 
@@ -442,6 +506,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             Message msg = item.message;
             SentViewHolder sent = (SentViewHolder) holder;
             bindQuote(sent.itemView, msg);
+            bindTranslation(sent.itemView, msg);
             if (msg.isDeleted()) {
                 sent.tvContent.setText(R.string.chat_message_deleted);
                 sent.tvContent.setAlpha(0.6f);
@@ -457,6 +522,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             Message msg = item.message;
             ReceivedViewHolder recv = (ReceivedViewHolder) holder;
             bindQuote(recv.itemView, msg);
+            bindTranslation(recv.itemView, msg);
             if (msg.isDeleted()) {
                 recv.tvContent.setText(R.string.chat_message_deleted);
                 recv.tvContent.setAlpha(0.6f);

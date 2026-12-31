@@ -183,6 +183,32 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/action_translate"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="20dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_action_translate" />
+
+                <TextView
+                    android:id="@+id/tv_action_translate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:fontFamily="@font/nunito_extrabold"
+                    android:textColor="@color/surface_deep"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/action_copy"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
