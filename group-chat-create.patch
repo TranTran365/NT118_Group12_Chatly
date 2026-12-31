@@ -1,0 +1,509 @@
+diff --git a/app/src/main/java/com/group12/chatly/data/repository/ChatRepository.java b/app/src/main/java/com/group12/chatly/data/repository/ChatRepository.java
+index 7e03910..2f94b3b 100644
+--- a/app/src/main/java/com/group12/chatly/data/repository/ChatRepository.java
++++ b/app/src/main/java/com/group12/chatly/data/repository/ChatRepository.java
+@@ -396,8 +396,58 @@ public class ChatRepository {
+     }
+ 
+     /** Gửi tin trong 1 batch: ghi tin + cập nhật chats/{chatId} (participants, lastMessage, unreadCount). */
++    /** Chat nhóm có id bắt đầu bằng "group_" (xem createGroupChat). */
++    public static boolean isGroupChatId(String chatId) {
++        return chatId != null && chatId.startsWith("group_");
++    }
++
++    /**
++     * Gửi tin vào nhóm: KHÔNG ghi đè type/participants của nhóm (khác nhánh 1-1 bên dưới),
++     * tăng unreadCount cho mọi thành viên khác người gửi.
++     */
++    private void sendGroupMessage(String chatId, Message message, AuthCallback<Void> callback) {
++        String senderId = message.getSenderId();
++        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
++        DocumentReference msgRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document();
++
++        chatRef.get().addOnSuccessListener(snapshot -> {
++            Map<String, Object> lastMessage = new HashMap<>();
++            lastMessage.put("senderId", senderId);
++            lastMessage.put("text", previewOf(message));
++            lastMessage.put("type", message.getType());
++            lastMessage.put("timestamp", FieldValue.serverTimestamp());
++            lastMessage.put("readBy", Arrays.asList(senderId));
++
++            Map<String, Object> updates = new HashMap<>();
++            updates.put("lastMessage", lastMessage);
++            updates.put("updatedAt", FieldValue.serverTimestamp());
++            updates.put("unreadCount." + senderId, 0);
++            updates.put("lastReadAt." + senderId, FieldValue.serverTimestamp());
++
++            Object participants = snapshot.get("participants");
++            if (participants instanceof List) {
++                for (Object member : (List<?>) participants) {
++                    if (member instanceof String && !member.equals(senderId)) {
++                        updates.put("unreadCount." + member, FieldValue.increment(1));
++                    }
++                }
++            }
++
++            WriteBatch batch = firestore.batch();
++            batch.update(chatRef, updates);
++            batch.set(msgRef, message);
++            batch.commit()
++                    .addOnSuccessListener(unused -> callback.onSuccess(null))
++                    .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
++        }).addOnFailureListener(e -> callback.onFailure(e.getMessage()));
++    }
++
+     public void sendMessage(String chatId, String receiverId, Message message,
+                             AuthCallback<Void> callback) {
++        if (isGroupChatId(chatId)) {
++            sendGroupMessage(chatId, message, callback);
++            return;
++        }
+         String senderId = message.getSenderId();
+ 
+         DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+diff --git a/app/src/main/java/com/group12/chatly/ui/chat/ChatActivity.java b/app/src/main/java/com/group12/chatly/ui/chat/ChatActivity.java
+index d0d5b91..97391f9 100644
+--- a/app/src/main/java/com/group12/chatly/ui/chat/ChatActivity.java
++++ b/app/src/main/java/com/group12/chatly/ui/chat/ChatActivity.java
+@@ -42,6 +42,9 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+ 
+     public static final String EXTRA_TARGET_USER_ID = "extra_target_user_id";
+     public static final String EXTRA_TARGET_USER_NAME = "extra_target_user_name";
++    /** Mở chat nhóm: truyền chatId + tên nhóm (không truyền TARGET_USER_ID). */
++    public static final String EXTRA_CHAT_ID = "extra_chat_id";
++    public static final String EXTRA_GROUP_NAME = "extra_group_name";
+ 
+     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
+     private static final long TYPING_IDLE_MS = 3000;     // ngừng gõ 3s thì tắt
+@@ -50,6 +53,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+     private String currentUserId;
+     private String targetUserId;
+     private String targetUserName;
++    private boolean isGroup;
+     private String chatId;
+ 
+     private RecyclerView rcvMessages;
+@@ -101,13 +105,19 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+         targetUserId = getIntent().getStringExtra(EXTRA_TARGET_USER_ID);
+         targetUserName = getIntent().getStringExtra(EXTRA_TARGET_USER_NAME);
+ 
+-        if (currentUserId == null || targetUserId == null) {
++        String groupChatId = getIntent().getStringExtra(EXTRA_CHAT_ID);
++        isGroup = groupChatId != null;
++        if (isGroup) {
++            targetUserName = getIntent().getStringExtra(EXTRA_GROUP_NAME);
++        }
++
++        if (currentUserId == null || (targetUserId == null && !isGroup)) {
+             Toast.makeText(this, "User information missing", Toast.LENGTH_SHORT).show();
+             finish();
+             return;
+         }
+ 
+-        chatId = ChatRepository.getDirectChatId(currentUserId, targetUserId);
++        chatId = isGroup ? groupChatId : ChatRepository.getDirectChatId(currentUserId, targetUserId);
+         chatRepository = ChatRepository.getInstance();
+ 
+         initViews();
+@@ -146,10 +156,14 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+         btnScrollBottom = findViewById(R.id.btnScrollBottom);
+ 
+         tvUserName.setText(targetUserName != null ? targetUserName : "User");
+-        tvUserStatus.setText(R.string.chat_status_online);
++        if (isGroup) {
++            tvUserStatus.setText("");
++        } else {
++            tvUserStatus.setText(R.string.chat_status_online);
++        }
+ 
+         ImageView imgAvatar = findViewById(R.id.imgAvatar);
+-        chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
++        if (!isGroup) chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
+             @Override
+             public void onSuccess(com.group12.chatly.data.model.User user) {
+                 if (user != null && !isFinishing() && !isDestroyed()) {
+@@ -346,6 +360,11 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+     /** Theo dõi document chat: người kia đã đọc đến đâu (✓✓) và có đang gõ không. */
+     private void listenChatState() {
+         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
++            if (isGroup) {
++                // Nhóm: chưa có ✓✓ / typing theo từng người, chỉ cập nhật header
++                if (chat != null) bindGroupHeader(chat);
++                return;
++            }
+             long otherReadAt = chat == null ? 0 : chat.readAtMillisOf(targetUserId);
+             messageAdapter.setOtherReadAtMillis(otherReadAt);
+ 
+@@ -356,6 +375,26 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
+         });
+     }
+ 
++    /** Header chat nhóm: tên, số thành viên, ảnh nhóm. */
++    private void bindGroupHeader(com.group12.chatly.data.model.Chat chat) {
++        if (isFinishing() || isDestroyed()) return;
++
++        if (!TextUtils.isEmpty(chat.getName())) {
++            tvUserName.setText(chat.getName());
++        }
++        int members = chat.getParticipants() == null ? 0 : chat.getParticipants().size();
++        tvUserStatus.setText(getResources().getQuantityString(
++                R.plurals.group_chat_member_count, members, members));
++
++        ImageView imgAvatar = findViewById(R.id.imgAvatar);
++        if (imgAvatar != null && !TextUtils.isEmpty(chat.getAvatarUrl())) {
++            com.bumptech.glide.Glide.with(this)
++                    .load(chat.getAvatarUrl())
++                    .circleCrop()
++                    .into(imgAvatar);
++        }
++    }
++
+     // ---------- Typing: phía người gõ ----------
+ 
+     private void onUserTyping() {
+diff --git a/app/src/main/java/com/group12/chatly/ui/chats/ChatsFragment.java b/app/src/main/java/com/group12/chatly/ui/chats/ChatsFragment.java
+index 0f43a77..1d1034d 100644
+--- a/app/src/main/java/com/group12/chatly/ui/chats/ChatsFragment.java
++++ b/app/src/main/java/com/group12/chatly/ui/chats/ChatsFragment.java
+@@ -140,8 +140,13 @@ public class ChatsFragment extends Fragment {
+     /** Bấm một dòng trong danh sách -> mở đúng cuộc trò chuyện đó. */
+     private void openChat(ChatItem item) {
+         Intent intent = new Intent(requireContext(), ChatActivity.class);
+-        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);
+-        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, item.name);
++        if (item.isGroup) {
++            intent.putExtra(ChatActivity.EXTRA_CHAT_ID, item.chatId);
++            intent.putExtra(ChatActivity.EXTRA_GROUP_NAME, item.name);
++        } else {
++            intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);
++            intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, item.name);
++        }
+         startActivity(intent);
+     }
+ 
+diff --git a/app/src/main/java/com/group12/chatly/ui/chats/ChatsViewModel.java b/app/src/main/java/com/group12/chatly/ui/chats/ChatsViewModel.java
+index 53e859d..4c89b33 100644
+--- a/app/src/main/java/com/group12/chatly/ui/chats/ChatsViewModel.java
++++ b/app/src/main/java/com/group12/chatly/ui/chats/ChatsViewModel.java
+@@ -166,6 +166,10 @@ public class ChatsViewModel extends AndroidViewModel {
+         boolean waiting = false;
+ 
+         for (Chat chat : latestChats) {
++            if (Chat.TYPE_GROUP.equals(chat.getType())) {
++                result.add(toItem(chat, null, null)); // nhóm: dùng tên/ảnh của nhóm
++                continue;
++            }
+             String otherId = chat.otherMemberId(myUid);
+             if (otherId == null) continue;
+ 
+@@ -238,9 +242,11 @@ public class ChatsViewModel extends AndroidViewModel {
+     private ChatItem toItem(Chat chat, String otherId, User other) {
+         Application app = getApplication();
+ 
+-        String name = other.getDisplayName();
++        boolean isGroup = Chat.TYPE_GROUP.equals(chat.getType());
++        String name = isGroup ? chat.getName() : other.getDisplayName();
+         if (TextUtils.isEmpty(name)) {
+-            name = app.getString(R.string.chats_unknown_user);
++            name = app.getString(isGroup ? R.string.group_chat_default_name
++                    : R.string.chats_unknown_user);
+         }
+ 
+         String preview = "";
+@@ -274,9 +280,10 @@ public class ChatsViewModel extends AndroidViewModel {
+             time = chat.getUpdatedAt().toDate().getTime();
+         }
+ 
+-        return new ChatItem(chat.getChatId(), otherId, name, other.getAvatarUrl(),
++        return new ChatItem(chat.getChatId(), otherId, name,
++                isGroup ? chat.getAvatarUrl() : other.getAvatarUrl(),
+                 preview, time, chat.unreadFor(myUid),
+-                Chat.TYPE_GROUP.equals(chat.getType()),
++                isGroup,
+                 typingChats.contains(chat.getChatId()));
+     }
+ 
+diff --git a/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectActivity.java b/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectActivity.java
+index f05037d..21a9975 100644
+--- a/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectActivity.java
++++ b/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectActivity.java
+@@ -2,12 +2,14 @@ package com.group12.chatly.ui.contacts;
+ 
+ import android.content.Intent;
+ import android.os.Bundle;
++import android.text.TextUtils;
+ import android.text.Editable;
+ import android.text.TextWatcher;
+ import android.view.View;
+ import android.widget.EditText;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
++import android.widget.Toast;
+ 
+ import androidx.appcompat.app.AppCompatActivity;
+ import androidx.core.graphics.Insets;
+@@ -17,6 +19,10 @@ import androidx.recyclerview.widget.LinearLayoutManager;
+ import androidx.recyclerview.widget.RecyclerView;
+ 
+ import com.group12.chatly.R;
++import com.group12.chatly.data.model.User;
++import com.group12.chatly.data.repository.AuthCallback;
++import com.group12.chatly.data.repository.AuthRepository;
++import com.group12.chatly.data.repository.ChatRepository;
+ 
+ import java.util.ArrayList;
+ import java.util.Collections;
+@@ -25,9 +31,6 @@ import java.util.Locale;
+ 
+ public class ContactsSelectActivity extends AppCompatActivity {
+ 
+-    // true = mở sẵn 2 người đã chọn như frame Figma; false = bắt đầu trống (đúng luồng thật)
+-    private static final boolean PREVIEW_PRESELECT = false;
+-
+     private final List<ContactsSelectAdapter.Item> all = new ArrayList<>();
+     /** Thứ tự chọn (chip hiện theo thứ tự này). */
+     private final List<ContactsSelectAdapter.Item> selectedOrder = new ArrayList<>();
+@@ -65,31 +68,48 @@ public class ContactsSelectActivity extends AppCompatActivity {
+ 
+         btnNext.setOnClickListener(v -> {
+             ArrayList<String> names = new ArrayList<>();
+-            for (ContactsSelectAdapter.Item it : selectedOrder) names.add(it.name);
++            ArrayList<String> ids = new ArrayList<>();
++            for (ContactsSelectAdapter.Item it : selectedOrder) {
++                names.add(it.name);
++                ids.add(it.uid);
++            }
+             Intent i = new Intent(this, CreateGroupActivity.class);
+             i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_NAMES, names);
++            i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_IDS, ids);
+             startActivity(i);
+         });
+ 
+         setupInsets();
+-        showPreview();
++        loadContacts();
+     }
+ 
+-    /** Dữ liệu mẫu để so với Figma. Thay bằng danh sách bạn bè thật ở bước logic. */
+-    private void showPreview() {
+-        all.clear();
+-        all.add(new ContactsSelectAdapter.Item("Linh Trần", "online", true));
+-        all.add(new ContactsSelectAdapter.Item("Minh Anh", "online · ready to yap", true));
+-        all.add(new ContactsSelectAdapter.Item("Tuấn Nguyễn", "last seen 12 minutes ago", false));
+-        Collections.sort(all, (a, b) -> a.name.compareToIgnoreCase(b.name));
+-
+-        if (PREVIEW_PRESELECT) {
+-            toggle(all.get(1));
+-            toggle(all.get(0));
+-        } else {
+-            applyFilter();
+-            refreshSelection();
+-        }
++    /** Tải người dùng thật (giống NewChatActivity), bỏ chính mình. */
++    private void loadContacts() {
++        final String myUid = AuthRepository.getInstance().getCurrentUserId();
++        ChatRepository.getInstance().getAllUsers(new AuthCallback<List<User>>() {
++            @Override
++            public void onSuccess(List<User> users) {
++                all.clear();
++                for (User u : users) {
++                    String uid = u.getUserId();
++                    if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
++
++                    String name = TextUtils.isEmpty(u.getDisplayName())
++                            ? getString(R.string.chats_unknown_user) : u.getDisplayName();
++                    String status = getString(u.isOnline()
++                            ? R.string.chat_status_online : R.string.contacts_select_offline);
++                    all.add(new ContactsSelectAdapter.Item(uid, name, status, u.isOnline()));
++                }
++                Collections.sort(all, (x, y) -> x.name.compareToIgnoreCase(y.name));
++                applyFilter();
++                refreshSelection();
++            }
++
++            @Override
++            public void onFailure(String errorMessage) {
++                Toast.makeText(ContactsSelectActivity.this, errorMessage, Toast.LENGTH_LONG).show();
++            }
++        });
+     }
+ 
+     private void toggle(ContactsSelectAdapter.Item item) {
+diff --git a/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectAdapter.java b/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectAdapter.java
+index 24fb2f5..8e61ee1 100644
+--- a/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectAdapter.java
++++ b/app/src/main/java/com/group12/chatly/ui/contacts/ContactsSelectAdapter.java
+@@ -19,12 +19,18 @@ public class ContactsSelectAdapter extends RecyclerView.Adapter<ContactsSelectAd
+ 
+     /** Dữ liệu hiển thị (tạm cho UI; thay bằng User/Contact ở bước logic). */
+     public static class Item {
++        public final String uid;
+         public final String name;
+         public final String status;
+         public final boolean online;
+         public boolean selected;
+ 
+         public Item(String name, String status, boolean online) {
++            this(null, name, status, online);
++        }
++
++        public Item(String uid, String name, String status, boolean online) {
++            this.uid = uid;
+             this.name = name;
+             this.status = status;
+             this.online = online;
+diff --git a/app/src/main/java/com/group12/chatly/ui/contacts/CreateGroupActivity.java b/app/src/main/java/com/group12/chatly/ui/contacts/CreateGroupActivity.java
+index b30af37..381fb79 100644
+--- a/app/src/main/java/com/group12/chatly/ui/contacts/CreateGroupActivity.java
++++ b/app/src/main/java/com/group12/chatly/ui/contacts/CreateGroupActivity.java
+@@ -1,11 +1,13 @@
+ package com.group12.chatly.ui.contacts;
+ 
++import android.content.Intent;
+ import android.os.Bundle;
+ import android.text.Editable;
+ import android.text.TextWatcher;
+ import android.view.View;
+ import android.widget.EditText;
+ import android.widget.TextView;
++import android.widget.Toast;
+ 
+ import androidx.appcompat.app.AppCompatActivity;
+ import androidx.core.graphics.Insets;
+@@ -14,22 +16,31 @@ import androidx.core.view.WindowInsetsCompat;
+ import androidx.recyclerview.widget.GridLayoutManager;
+ import androidx.recyclerview.widget.RecyclerView;
+ 
++import com.group12.chatly.MainActivity;
+ import com.group12.chatly.R;
++import com.group12.chatly.data.model.Chat;
++import com.group12.chatly.data.repository.AuthCallback;
++import com.group12.chatly.data.repository.AuthRepository;
++import com.group12.chatly.data.repository.ChatRepository;
++import com.group12.chatly.ui.chat.ChatActivity;
+ 
+ import java.util.ArrayList;
+-import java.util.Arrays;
+ import java.util.List;
+ 
+ public class CreateGroupActivity extends AppCompatActivity {
+ 
+     /** ArrayList<String> tên các bạn đã chọn ở màn select (theo thứ tự chọn). */
+     public static final String EXTRA_MEMBER_NAMES = "extra_member_names";
++    /** ArrayList<String> uid các bạn đã chọn, cùng thứ tự với EXTRA_MEMBER_NAMES. */
++    public static final String EXTRA_MEMBER_IDS = "extra_member_ids";
+     private static final int MAX_NAME = 50;
+ 
+     private final List<GroupMembersAdapter.Item> members = new ArrayList<>();
+     private EditText etName;
+     private TextView tvCounter;
+     private View btnCreate;
++    private final ArrayList<String> memberIds = new ArrayList<>();
++    private boolean creating;
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+@@ -53,25 +64,25 @@ public class CreateGroupActivity extends AppCompatActivity {
+             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bindName(); }
+             @Override public void afterTextChanged(Editable s) { }
+         });
+-        // Giá trị mẫu để so với Figma
+-        etName.setText("the coffee crew");
++        bindName(); // trạng thái ban đầu: bộ đếm 0 và nút create bị khóa
+ 
+-        btnCreate.setOnClickListener(v -> {
+-            // TODO (bước logic): ChatRepository.createGroupChat(...) rồi mở ChatActivity của nhóm
+-        });
++        btnCreate.setOnClickListener(v -> createGroup());
+ 
+         setupInsets();
+     }
+ 
+     private void bindMembers() {
+         members.clear();
+-        // "you" luôn đứng đầu. Initials mẫu "AM"; bước logic lấy từ user hiện tại.
+-        members.add(new GroupMembersAdapter.Item(getString(R.string.create_group_you), "AM"));
++        // "you" luôn đứng đầu
++        String you = getString(R.string.create_group_you);
++        members.add(new GroupMembersAdapter.Item(you, FriendRequestsAdapter.initialsOf(you)));
+ 
+         List<String> names = getIntent().getStringArrayListExtra(EXTRA_MEMBER_NAMES);
+-        if (names == null || names.isEmpty()) {
+-            names = Arrays.asList("Minh Anh", "Linh Trần"); // mẫu khi chạy trực tiếp
+-        }
++        if (names == null) names = new ArrayList<>();
++
++        ArrayList<String> ids = getIntent().getStringArrayListExtra(EXTRA_MEMBER_IDS);
++        memberIds.clear();
++        if (ids != null) memberIds.addAll(ids);
+         for (String n : names) {
+             members.add(new GroupMembersAdapter.Item(n, FriendRequestsAdapter.initialsOf(n)));
+         }
+@@ -89,11 +100,50 @@ public class CreateGroupActivity extends AppCompatActivity {
+     private void bindName() {
+         int len = etName.getText().length();
+         tvCounter.setText(getString(R.string.create_group_name_counter, len, MAX_NAME));
+-        boolean ok = !etName.getText().toString().trim().isEmpty();
++        boolean ok = !creating && !etName.getText().toString().trim().isEmpty();
+         btnCreate.setEnabled(ok);
+         btnCreate.setAlpha(ok ? 1f : 0.5f);
+     }
+ 
++    /** Tạo nhóm trên Firestore rồi mở chat nhóm (ảnh nhóm: chưa làm, để trống). */
++    private void createGroup() {
++        String myUid = AuthRepository.getInstance().getCurrentUserId();
++        String name = etName.getText().toString().trim();
++        if (creating || myUid == null || name.isEmpty() || memberIds.isEmpty()) return;
++
++        creating = true;
++        bindName();
++        ChatRepository.getInstance().createGroupChat(myUid, name, null, memberIds,
++                new AuthCallback<Chat>() {
++                    @Override
++                    public void onSuccess(Chat chat) {
++                        openGroupChat(chat);
++                    }
++
++                    @Override
++                    public void onFailure(String errorMessage) {
++                        creating = false;
++                        bindName();
++                        Toast.makeText(CreateGroupActivity.this,
++                                getString(R.string.create_group_failed, errorMessage),
++                                Toast.LENGTH_LONG).show();
++                    }
++                });
++    }
++
++    /** Về tab Chats (xóa các màn chọn người) rồi mở chat nhóm ở trên cùng. */
++    private void openGroupChat(Chat chat) {
++        Intent main = new Intent(this, MainActivity.class);
++        main.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++
++        Intent chatIntent = new Intent(this, ChatActivity.class);
++        chatIntent.putExtra(ChatActivity.EXTRA_CHAT_ID, chat.getChatId());
++        chatIntent.putExtra(ChatActivity.EXTRA_GROUP_NAME, chat.getName());
++
++        startActivities(new Intent[]{main, chatIntent});
++        finish();
++    }
++
+     private void setupInsets() {
+         View root = findViewById(R.id.rootCreateGroup);
+         View header = findViewById(R.id.layoutCreateGroupHeader);
+diff --git a/app/src/main/res/values/strings_group_chat.xml b/app/src/main/res/values/strings_group_chat.xml
+new file mode 100644
+index 0000000..094a75d
+--- /dev/null
++++ b/app/src/main/res/values/strings_group_chat.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="contacts_select_offline">offline</string>
++    <string name="group_chat_default_name">Group</string>
++    <string name="create_group_failed">Could not create group: %1$s</string>
++    <plurals name="group_chat_member_count">
++        <item quantity="one">%d member</item>
++        <item quantity="other">%d members</item>
++    </plurals>
++</resources>

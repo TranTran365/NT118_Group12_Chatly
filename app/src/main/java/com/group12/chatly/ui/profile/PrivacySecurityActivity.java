@@ -154,6 +154,15 @@ public class PrivacySecurityActivity extends AppCompatActivity {
 
         findViewById(R.id.row_blocked_people).setOnClickListener(v ->
                 startActivity(new Intent(this, com.group12.chatly.ui.contacts.BlockedPeopleActivity.class)));
+
+        findViewById(R.id.row_change_password).setOnClickListener(v -> {
+            if (AuthRepository.getInstance().hasPasswordProvider()) {
+                startActivity(new Intent(this, ChangePasswordActivity.class));
+            } else {
+                Toast.makeText(this, "You sign in with Google, no password to change",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     // UI state

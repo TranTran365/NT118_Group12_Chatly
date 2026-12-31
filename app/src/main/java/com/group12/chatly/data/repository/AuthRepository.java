@@ -422,6 +422,31 @@ public class AuthRepository {
         }
     }
 
+    public boolean hasPasswordProvider() {
+        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
+        if (u == null) return false;
+        for (com.google.firebase.auth.UserInfo i : u.getProviderData()) {
+            if ("password".equals(i.getProviderId())) return true;
+        }
+        return false;
+    }
+
+    public void changePassword(@NonNull String current, @NonNull String next,
+                               @NonNull AuthCallback<Void> callback) {
+        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
+        if (u == null || u.getEmail() == null) {
+            callback.onFailure("User is not authenticated.");
+            return;
+        }
+        u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(u.getEmail(), current))
+                .addOnSuccessListener(a -> u.updatePassword(next)
+                        .addOnSuccessListener(b -> callback.onSuccess(null))
+                        .addOnFailureListener(e -> callback.onFailure(e.getMessage())))
+                .addOnFailureListener(e -> callback.onFailure(
+                        e instanceof com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+                                ? "Current password is incorrect" : e.getMessage()));
+    }
+
     /**
      * Signs out the current user.
      */
