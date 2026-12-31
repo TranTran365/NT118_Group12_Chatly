@@ -39,5 +39,28 @@ final class MessageTranslator {
         String target = !preferred.equals(source) ? preferred
                 : TranslateLanguage.ENGLISH.equals(source)
                   ? TranslateLanguage.VIETNAMESE : TranslateLanguage.ENGLISH;
+
+        TranslatorOptions options = new TranslatorOptions.Builder()
+                .setSourceLanguage(source)
+                .setTargetLanguage(target)
+                .build();
+        Translator translator = Translation.getClient(options);
+
+        DownloadConditions conditions = new DownloadConditions.Builder().build();
+        translator.downloadModelIfNeeded(conditions)
+                .addOnSuccessListener(v -> translator.translate(text)
+                        .addOnSuccessListener(translated -> {
+                            String targetName = new Locale(target).getDisplayLanguage();
+                            cb.onResult(translated, targetName);
+                            translator.close();
+                        })
+                        .addOnFailureListener(e -> {
+                            cb.onError("Translation failed");
+                            translator.close();
+                        }))
+                .addOnFailureListener(e -> {
+                    cb.onError("Model download failed. Check internet connection.");
+                    translator.close();
+                });
     }
 }

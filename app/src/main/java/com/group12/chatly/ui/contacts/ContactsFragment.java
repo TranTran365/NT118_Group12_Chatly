@@ -72,6 +72,7 @@ public class ContactsFragment extends Fragment
 
     private Contact pendingContact;
 
+    private int pendingRequestCount = 0;
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Contact> onlineContactsList = new ArrayList<>();
 
@@ -103,18 +104,9 @@ public class ContactsFragment extends Fragment
         btnAddFriend.setOnClickListener(openAddFriend);
         view.findViewById(R.id.btnEmptyInvite).setOnClickListener(v -> inviteFriends());
 
-        // Ẩn các banner chưa có nguồn dữ liệu thật (Requests)
-        View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
-        if (layoutRequestsBanner != null) {
-            layoutRequestsBanner.setVisibility(View.GONE);
-            layoutRequestsBanner.setOnClickListener(v -> openRequests());
-        }
-
-        View tvRequestsBadge = view.findViewById(R.id.tvContactsRequestsBadge);
-        if (tvRequestsBadge != null) tvRequestsBadge.setVisibility(View.GONE);
-
-        View layoutFilterRequests = view.findViewById(R.id.layoutContactsFilterRequests);
-        if (layoutFilterRequests != null) layoutFilterRequests.setVisibility(View.GONE);
+        view.findViewById(R.id.layoutRequestsBanner).setOnClickListener(v -> openRequests());
+        view.findViewById(R.id.layoutRequestsBanner).setVisibility(View.GONE);
+        view.findViewById(R.id.tvContactsRequestsBadge).setVisibility(View.GONE);
 
         setupAdapters();
         setupFilterTabs(view);
@@ -123,6 +115,35 @@ public class ContactsFragment extends Fragment
         contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
         observeFriends();
         selectFilter(selectedFilter);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        loadRequestCount();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden) loadRequestCount();
+    }
+
+    private void loadRequestCount() {
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me == null || getView() == null) return;
+        ContactRepository.getInstance().getPendingReceivedRequests(me.getUid(),
+                new AuthCallback<List<com.group12.chatly.data.model.Friendship>>() {
+                    @Override
+                    public void onSuccess(List<com.group12.chatly.data.model.Friendship> list) {
+                        if (getView() == null) return;
+                        pendingRequestCount = list != null ? list.size() : 0;
+                        updateLayoutState();
+                    }
+
+                    @Override
+                    public void onFailure(String error) { }
+                });
     }
 
     @Override
@@ -375,7 +396,7 @@ public class ContactsFragment extends Fragment
         Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
 
         allContacts.addAll(rawContacts);
-        setEmptyState(allContacts.isEmpty());
+        updateLayoutState();
 
         updateOnlineHeader();
 
@@ -386,14 +407,48 @@ public class ContactsFragment extends Fragment
         filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
     }
 
-    private void setEmptyState(boolean empty) {
-        int listVisibility = empty ? View.GONE : View.VISIBLE;
-        if (layoutContactsEmpty != null) layoutContactsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
-        if (layoutContactsFilters != null) layoutContactsFilters.setVisibility(listVisibility);
-        if (frameContactsList != null) frameContactsList.setVisibility(listVisibility);
-        if (btnAddFriend != null) btnAddFriend.setVisibility(listVisibility);
+    private void updateLayoutState() {
+        View view = getView();
+        if (view == null) return;
+
+        boolean hasFriends = !allContacts.isEmpty();
+        boolean hasRequests = pendingRequestCount > 0;
+
+        View banner = view.findViewById(R.id.layoutRequestsBanner);
+        if (banner != null) {
+            banner.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+        }
+        TextView badge = view.findViewById(R.id.tvContactsRequestsBadge);
+        if (badge != null) {
+            badge.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+            badge.setText(String.valueOf(pendingRequestCount));
+        }
+        TextView tvTitle = view.findViewById(R.id.tvRequestsTitle);
+        if (tvTitle != null && hasRequests) {
+            tvTitle.setText(pendingRequestCount == 1 ? "Someone said hey" : getString(R.string.contacts_requests_title, pendingRequestCount));
+        }
+        TextView tvSub = view.findViewById(R.id.tvRequestsSubtitle);
+        if (tvSub != null && hasRequests) {
+            tvSub.setText("Tap to accept or decline");
+        }
+
+        // Filter tabs stay visible so user can always see & tap Requests tab
+        if (layoutContactsFilters != null) {
+            layoutContactsFilters.setVisibility(View.VISIBLE);
+        }
+
+        boolean showListFrame = hasFriends || hasRequests;
+        if (frameContactsList != null) {
+            frameContactsList.setVisibility(showListFrame ? View.VISIBLE : View.GONE);
+        }
+        if (layoutContactsEmpty != null) {
+            layoutContactsEmpty.setVisibility(showListFrame ? View.GONE : View.VISIBLE);
+        }
+        if (btnAddFriend != null) {
+            btnAddFriend.setVisibility(showListFrame ? View.VISIBLE : View.GONE);
+        }
         if (tvContactsTagline != null) {
-            tvContactsTagline.setText(empty ? R.string.contacts_empty_tagline : R.string.contacts_tagline);
+            tvContactsTagline.setText(!hasFriends && !hasRequests ? R.string.contacts_empty_tagline : R.string.contacts_tagline);
         }
     }
 
