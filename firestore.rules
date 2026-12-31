@@ -96,6 +96,7 @@ service cloud.firestore {
             ||
             (resource.data.type == 'GROUP' && me() in resource.data.participants && (
               me() in resource.data.adminIds
+              || changed().hasOnly(['name', 'avatarUrl', 'updatedAt'])
               // Thành viên thường: chỉ cập nhật trạng thái chat
               || changed().hasOnly(['lastMessage', 'updatedAt', 'unreadCount', 'lastReadAt', 'typingAt'])
               // hoặc tự rời nhóm (chỉ gỡ chính mình)
