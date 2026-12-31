@@ -59,6 +59,8 @@ public class FriendProfileActivity extends AppCompatActivity
     private SwitchCompat swLock;
     private boolean updatingLockUi = false;
 
+    private com.google.firebase.firestore.ListenerRegistration userListener;
+
     private final ActivityResultLauncher<Intent> lockEnableLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), r -> {
                 if (r.getResultCode() == RESULT_OK) ChatLockManager.setLocked(this, myUid, chatId, true);
@@ -174,6 +176,24 @@ public class FriendProfileActivity extends AppCompatActivity
         }
 
         setupInsets();
+
+        if (friendUid != null && !blocked) {
+            userListener = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users").document(friendUid)
+                    .addSnapshotListener(this, (doc, e) -> {
+                        if (doc == null || !doc.exists()) return;
+                        boolean on = Boolean.TRUE.equals(doc.getBoolean("isOnline"));
+                        ((TextView) findViewById(R.id.tvFriendStatus)).setText(
+                                on ? R.string.friend_profile_online : R.string.friend_profile_offline);
+                        findViewById(R.id.vFriendOnlineDot).setVisibility(on ? View.VISIBLE : View.GONE);
+                        String url = doc.getString("avatarUrl");
+                        if (url != null && !url.isEmpty()) {
+                            android.widget.ImageView iv = findViewById(R.id.ivFriendAvatar);
+                            iv.setVisibility(View.VISIBLE);
+                            com.bumptech.glide.Glide.with(this).load(url).circleCrop().into(iv);
+                        }
+                    });
+        }
     }
 
     private void openChat() {
@@ -208,6 +228,10 @@ public class FriendProfileActivity extends AppCompatActivity
 
     /** Frame friend_profile_blocked: avatar trơn, nút mờ, thay block/remove bằng unblock. */
     private void applyBlockedState() {
+
+        if (userListener != null) userListener.remove();
+        findViewById(R.id.ivFriendAvatar).setVisibility(View.GONE);
+
         findViewById(R.id.btnFriendMedia).setVisibility(View.GONE);
         int muted = ContextCompat.getColor(this, R.color.friend_blocked_muted);
 

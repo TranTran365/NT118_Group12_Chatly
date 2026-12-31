@@ -80,6 +80,30 @@ public class ContactsFragment extends Fragment
         super(R.layout.fragment_contacts);
     }
 
+    private final List<com.google.firebase.firestore.ListenerRegistration> presence = new ArrayList<>();
+
+    private void watchPresence() {
+        for (com.google.firebase.firestore.ListenerRegistration r : presence) r.remove();
+        presence.clear();
+        for (Contact c : allContacts) {
+            presence.add(com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users").document(c.getUserId())
+                    .addSnapshotListener((doc, e) -> {
+                        if (doc == null || getView() == null) return;
+                        boolean on = Boolean.TRUE.equals(doc.getBoolean("isOnline"));
+                        if (on == c.isOnline()) return;
+                        c.setOnline(on);
+                        String bio = doc.getString("bio");
+                        c.setStatusText(on ? "online" : TextUtils.isEmpty(bio) ? "offline" : bio);
+                        onlineContactsList.clear();
+                        for (Contact x : allContacts) if (x.isOnline()) onlineContactsList.add(x);
+                        updateOnlineHeader();
+                        if (onlineAdapter != null) onlineAdapter.setOnlineContacts(onlineContactsList);
+                        filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+                    }));
+        }
+    }
+
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -405,6 +429,8 @@ public class ContactsFragment extends Fragment
         }
 
         filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+
+        watchPresence();
     }
 
     private void updateLayoutState() {
@@ -500,6 +526,8 @@ public class ContactsFragment extends Fragment
         if (contactsAdapter != null) {
             contactsAdapter.setContacts(filtered);
         }
+
+        highlightAlphabet(filtered);
     }
 
     private static String stripAccents(String s) {
@@ -547,24 +575,24 @@ public class ContactsFragment extends Fragment
         view.setPadding(left, top, right, bottom);
     }
 
-    public void highlightAlphabet(char active) {
+    private void highlightAlphabet(List<Contact> shown) {
         if (tvAlphabetIndex == null) return;
-
         String text = tvAlphabetIndex.getText().toString();
-        int pos = text.indexOf(Character.toUpperCase(active));
-
-        SpannableString spannable = new SpannableString(text);
-        if (pos >= 0) {
-            spannable.setSpan(
-                    new ForegroundColorSpan(ContextCompat.getColor(
-                            tvAlphabetIndex.getContext(), R.color.chatly_blue)),
-                    pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableString s = new SpannableString(text);
+        int blue = ContextCompat.getColor(tvAlphabetIndex.getContext(), R.color.chatly_blue);
+        for (Contact c : shown) {
+            int pos = text.indexOf(c.getGroupLetter());
+            if (pos >= 0) {
+                s.setSpan(new ForegroundColorSpan(blue), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
-        tvAlphabetIndex.setText(spannable);
+        tvAlphabetIndex.setText(s);
     }
 
     @Override
     public void onDestroyView() {
+        for (com.google.firebase.firestore.ListenerRegistration r : presence) r.remove();
+
         super.onDestroyView();
         tvAlphabetIndex = null;
         filterTabs = null;
