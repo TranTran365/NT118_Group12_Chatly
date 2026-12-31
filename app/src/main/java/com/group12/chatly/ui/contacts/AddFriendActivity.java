@@ -29,6 +29,10 @@ import com.group12.chatly.data.model.User;
 import com.group12.chatly.ui.chat.ChatActivity;
 import com.group12.chatly.viewmodel.ContactViewModel;
 import java.util.List;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.ChatRepository;
 
 public class AddFriendActivity extends AppCompatActivity {
 
@@ -50,6 +54,38 @@ public class AddFriendActivity extends AppCompatActivity {
     private View btnSend, tvSelfTitle, tvSelfNote, tvSelfButton;
 
     private ResultState resultState = ResultState.FOUND;
+
+    private final ActivityResultLauncher<Intent> qrLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == RESULT_OK && r.getData() != null) {
+                    showScannedUser(r.getData().getStringExtra(QrFriendActivity.EXTRA_USER_ID));
+                }
+            });
+
+    private void showScannedUser(String uid) {
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (uid == null || me == null) return;
+        target = null;
+        searching = false;
+        if (uid.equals(me.getUid())) {
+            String email = me.getEmail() == null ? "" : me.getEmail();
+            bindResult(me.getDisplayName() == null ? email : me.getDisplayName(), email, ResultState.SELF);
+            return;
+        }
+        showLoading();
+        ChatRepository.getInstance().getUserById(uid, new AuthCallback<User>() {
+            @Override
+            public void onSuccess(User u) {
+                target = u;
+                vm.checkFriendshipStatus(uid);
+            }
+
+            @Override
+            public void onFailure(String error) {
+                showNotFound();
+            }
+        });
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,6 +148,7 @@ public class AddFriendActivity extends AppCompatActivity {
         tvTabEmail.setOnClickListener(v -> selectTab(true));
         tvTabPhone.setOnClickListener(v -> selectTab(false));
 
+
         btnSend.setOnClickListener(v -> {
             if (target == null) return;
             if (resultState == ResultState.ALREADY_FRIEND) {
@@ -125,6 +162,9 @@ public class AddFriendActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btnAddFriendInvite).setOnClickListener(v -> inviteFriends());
+
+        findViewById(R.id.btnAddFriendQr).setOnClickListener(v ->
+                qrLauncher.launch(new Intent(this, QrFriendActivity.class)));
     }
 
     /** Mời bạn bè qua app chia sẻ của máy, cùng nội dung với nút ở màn rỗng của Contacts. */
