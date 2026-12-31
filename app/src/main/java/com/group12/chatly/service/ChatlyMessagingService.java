@@ -62,6 +62,9 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
         Log.d(TAG, "FCM message received from: " + remoteMessage.getFrom());
+        // Tắt công tắc Notifications trong Profile thì bỏ qua luôn
+        if (!getSharedPreferences("chatly_prefs", MODE_PRIVATE)
+                .getBoolean("notifications_enabled", true)) return;
 
         String title = null;
         String body = null;
