@@ -12,6 +12,11 @@ service cloud.firestore {
 
       // Không cho phép xóa document người dùng từ client
       allow delete: if false;
+
+      // Each signed-in installation manages its own FCM token document.
+      match /devices/{deviceId} {
+        allow read, write: if signedIn() && me() == userId;
+      }
     }
 
     function signedIn() { return request.auth != null; }
@@ -134,7 +139,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.callerId == me();
       allow update: if signedIn()
           && (resource.data.callerId == me() || resource.data.receiverId == me())
-          && changed().hasOnly(['callStatus', 'updatedAt']);
+          && changed().hasOnly(['callStatus', 'updatedAt', 'durationSeconds', 'endedAt']);
       allow delete: if false;
     }
   }

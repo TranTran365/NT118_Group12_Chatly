@@ -140,7 +140,11 @@ public class ProfileViewModel extends ViewModel {
      * Signs out the current user session.
      */
     public void logout() {
-        authRepository.logout();
+        logout(null);
+    }
+
+    public void logout(@Nullable Runnable onDone) {
+        authRepository.logout(onDone);
         userProfileState.setValue(AuthState.idle());
     }
 
@@ -149,15 +153,18 @@ public class ProfileViewModel extends ViewModel {
      */
     public void updateProfile(String fullName, String bio, String phone) {
         userProfileState.setValue(AuthState.loading());
+        profileUpdateState.setValue(AuthState.loading());
         authRepository.updateProfileDetails(fullName, bio, phone, new AuthCallback<User>() {
             @Override
             public void onSuccess(User result) {
                 userProfileState.setValue(AuthState.success(result));
+                profileUpdateState.setValue(AuthState.success(null));
             }
 
             @Override
             public void onFailure(String errorMessage) {
                 userProfileState.setValue(AuthState.error(errorMessage));
+                profileUpdateState.setValue(AuthState.error(errorMessage));
             }
         });
     }
@@ -166,6 +173,59 @@ public class ProfileViewModel extends ViewModel {
      * Tải avatar mới lên Firebase.
      */
     public void uploadAvatar(android.net.Uri imageUri, AuthCallback<String> callback) {
-        authRepository.uploadAvatar(imageUri, callback);
+        authRepository.uploadAvatar(imageUri, new AuthCallback<String>() {
+            @Override
+            public void onSuccess(String downloadUrl) {
+                loadUserProfile();
+                callback.onSuccess(downloadUrl);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    public void removeAvatar(@NonNull AuthCallback<Void> callback) {
+        authRepository.removeAvatar(new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                loadUserProfile();
+                callback.onSuccess(null);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    public void updatePhoneNumber(@NonNull String phone, @NonNull AuthCallback<Void> callback) {
+        authRepository.updatePhoneNumber(phone, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                loadUserProfile();
+                callback.onSuccess(null);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    public void requestEmailUpdate(@NonNull String newEmail, @NonNull AuthCallback<Void> callback) {
+        authRepository.requestEmailUpdate(newEmail, callback);
+    }
+
+    public void updateNotificationPreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        authRepository.updateNotificationPreference(enabled, callback);
+    }
+
+    public void updateDarkModePreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        authRepository.updateDarkModePreference(enabled, callback);
     }
 }

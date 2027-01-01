@@ -6,10 +6,15 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.CallRepository;
 
 public class OutgoingCallActivity extends AppCompatActivity {
+
+    private ListenerRegistration callRoomListener;
+    private String callRoomId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -19,6 +24,7 @@ public class OutgoingCallActivity extends AppCompatActivity {
         TextView tvName = findViewById(R.id.tvName);
         TextView tvInitials = findViewById(R.id.tvInitials);
 
+        callRoomId = getIntent().getStringExtra(CallControlHelper.EXTRA_CALL_ROOM_ID);
         String calleeId = getIntent().getStringExtra("callee_id");
         String calleeNameHint = getIntent().getStringExtra("callee_name");
 
@@ -41,23 +47,31 @@ public class OutgoingCallActivity extends AppCompatActivity {
 
         findViewById(R.id.btnMinimize).setOnClickListener(v -> finish());
 
-        // mute / speaker: bấm để bật-tắt trạng thái giao diện
+        // mute / speaker: bấm để bật-tắt trạng thái giao diện và AudioManager
         findViewById(R.id.btnMute).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: gọi Zego/AudioManager để mute thật
+            CallControlHelper.setMicrophoneMute(this, v.isSelected());
         });
         findViewById(R.id.btnSpeaker).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: bật/tắt loa ngoài thật
+            CallControlHelper.setSpeakerphoneOn(this, v.isSelected());
         });
         findViewById(R.id.btnKeypad).setOnClickListener(v -> {
-            // TODO: mở bàn phím số (nếu làm)
         });
 
         findViewById(R.id.btnCancel).setOnClickListener(v -> {
-            // TODO: cập nhật call_rooms sang trạng thái ENDED/REJECTED
+            CallControlHelper.updateCallStatus(callRoomId, CallRepository.STATUS_ENDED);
             finish();
         });
+
+        callRoomListener = CallControlHelper.observeCallRoom(
+                this, callRoomId, true, false, calleeId, calleeNameHint);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (callRoomListener != null) callRoomListener.remove();
     }
 
     private String getInitials(String name) {

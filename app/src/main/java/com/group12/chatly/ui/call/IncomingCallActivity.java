@@ -6,10 +6,15 @@ import android.view.WindowManager;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.CallRepository;
 
 public class IncomingCallActivity extends AppCompatActivity {
+
+    private ListenerRegistration callRoomListener;
+    private String callRoomId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -24,6 +29,7 @@ public class IncomingCallActivity extends AppCompatActivity {
         }
         setContentView(R.layout.activity_incoming_call);
 
+        callRoomId = getIntent().getStringExtra(CallControlHelper.EXTRA_CALL_ROOM_ID);
         String callerId = getIntent().getStringExtra("caller_id");
         String callerNameHint = getIntent().getStringExtra("caller_name"); // hiện tạm trong lúc load
 
@@ -49,11 +55,25 @@ public class IncomingCallActivity extends AppCompatActivity {
                 });
         }
 
-        findViewById(R.id.btnDecline).setOnClickListener(v -> finish());
+        findViewById(R.id.btnDecline).setOnClickListener(v -> {
+            CallControlHelper.updateCallStatus(callRoomId, CallRepository.STATUS_REJECTED);
+            finish();
+        });
         findViewById(R.id.btnAccept).setOnClickListener(v -> {
-            // TODO: mở màn hình đang gọi (CallActivity)
+            CallControlHelper.updateCallStatus(callRoomId, CallRepository.STATUS_CONNECTED);
+            CallControlHelper.launchActiveCall(this, false, callRoomId, callerId, tvName.getText().toString());
+            finish();
         });
         findViewById(R.id.btnMinimize).setOnClickListener(v -> finish());
+
+        callRoomListener = CallControlHelper.observeCallRoom(
+                this, callRoomId, false, false, callerId, callerNameHint);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (callRoomListener != null) callRoomListener.remove();
     }
 
     private String getInitials(String name) {

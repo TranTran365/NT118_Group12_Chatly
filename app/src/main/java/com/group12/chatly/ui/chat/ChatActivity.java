@@ -54,7 +54,12 @@ import com.group12.chatly.data.model.Message;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.data.repository.CallRepository;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.ui.call.OutgoingCallActivity;
+import com.group12.chatly.ui.call.OutgoingVideoCallActivity;
 import com.group12.chatly.ui.contacts.GroupInfoActivity;
+import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
 
 import java.util.List;
 public class ChatActivity extends AppCompatActivity implements AttachmentBottomSheet.Listener {
@@ -63,6 +68,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     public static final String EXTRA_TARGET_USER_NAME = "extra_target_user_name";
     /** Mở chat nhóm: truyền chatId + tên nhóm (không truyền TARGET_USER_ID). */
     public static final String EXTRA_CHAT_ID = "extra_chat_id";
+    public static final String EXTRA_IS_GROUP = "extra_is_group";
     public static final String EXTRA_GROUP_NAME = "extra_group_name";
 
     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
@@ -70,6 +76,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private static final long TYPING_EXPIRE_MS = 6000;   // người kia im 6s thì tự ẩn "typing…"
 
     private String currentUserId;
+    private String currentUserName = "";
+    private String currentUserAvatar = "";
     private String targetUserId;
     private String targetUserName;
     private boolean isGroup;
@@ -207,6 +215,15 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         setupRecyclerView();
         mediaController = new ChatMediaController(this, savedInstanceState, chatId, currentUserId,
                 targetUserId, chatRepository, messageAdapter);
+        AuthRepository.getInstance().getCurrentUserProfile(new AuthCallback<User>() {
+            @Override public void onSuccess(User user) {
+                if (user == null || isFinishing() || isDestroyed()) return;
+                currentUserName = user.getDisplayName() == null ? "" : user.getDisplayName();
+                currentUserAvatar = user.getAvatarUrl() == null ? "" : user.getAvatarUrl();
+                if (mediaController != null) mediaController.setSenderProfile(currentUserName, currentUserAvatar);
+            }
+            @Override public void onFailure(String errorMessage) { }
+        });
         setupListeners();
         listenMessages();
         listenChatState();
@@ -333,8 +350,6 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
 
-        
-
         View.OnClickListener openInfo;
         if (isGroup) {
             openInfo = v -> {
@@ -355,11 +370,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         findViewById(R.id.layoutChatAvatar).setOnClickListener(openInfo);
         findViewById(R.id.layoutChatTitle).setOnClickListener(openInfo);
 
-        // The call SDK still requires project credentials and an authenticated service lifecycle.
-        findViewById(R.id.btnCallVoice).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
-        findViewById(R.id.btnCallVideo).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnCallVoice).setOnClickListener(v -> initiateCall(false));
+        findViewById(R.id.btnCallVideo).setOnClickListener(v -> initiateCall(true));
 
         findViewById(R.id.btnEmoji).setOnClickListener(v -> toggleEmojiPicker());
         etMessage.setOnClickListener(v -> {
@@ -406,7 +418,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private void sendMessageText(String text) {
         etMessage.setText(""); // ô trống -> TextWatcher tự tắt trạng thái gõ
-        Message msg = Message.newText(currentUserId, "", "", text);
+        Message msg = Message.newText(currentUserId, currentUserName, currentUserAvatar, text);
 
         msg.setReplyTo(replyTo);
         cancelReply();
@@ -428,6 +440,41 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                 if (msg.getReplyTo() != null) startReply(msg.getReplyTo());
             }
         });
+    }
+
+    private void initiateCall(boolean isVideo) {
+        if (isGroup || TextUtils.isEmpty(targetUserId)) {
+            Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String peerName = !TextUtils.isEmpty(targetUserName)
+                ? targetUserName : getString(R.string.chats_unknown_user);
+        if (ZegoCallHelper.isInitialized()) {
+            ZegoSendCallInvitationButton button = new ZegoSendCallInvitationButton(this);
+            if (isVideo) ZegoCallHelper.setupVideoCallButton(button, targetUserId, peerName);
+            else ZegoCallHelper.setupVoiceCallButton(button, targetUserId, peerName);
+            button.performClick();
+            return;
+        }
+
+        String callerName = !TextUtils.isEmpty(currentUserName)
+                ? currentUserName : getString(R.string.chats_unknown_user);
+        String callType = isVideo ? CallRepository.CALL_TYPE_VIDEO : CallRepository.CALL_TYPE_VOICE;
+        CallRepository.getInstance().createCallRoom(currentUserId, callerName, targetUserId, peerName,
+                callType, new AuthCallback<String>() {
+                    @Override public void onSuccess(String callRoomId) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Intent intent = new Intent(ChatActivity.this,
+                                isVideo ? OutgoingVideoCallActivity.class : OutgoingCallActivity.class);
+                        intent.putExtra("call_room_id", callRoomId);
+                        intent.putExtra("callee_id", targetUserId);
+                        intent.putExtra("callee_name", peerName);
+                        startActivity(intent);
+                    }
+                    @Override public void onFailure(String errorMessage) {
+                        Toast.makeText(ChatActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     private void listenMessages() {

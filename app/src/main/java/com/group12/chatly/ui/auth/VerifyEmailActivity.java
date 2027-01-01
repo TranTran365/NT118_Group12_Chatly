@@ -155,11 +155,15 @@ public class VerifyEmailActivity extends AppCompatActivity {
     }
 
     private void performSignOutAndBack() {
-        AuthRepository.getInstance().logout();
-        Intent intent = new Intent(this, RegisterActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        finish();
+        if (btnBack != null) btnBack.setEnabled(false);
+        if (tvChangeEmail != null) tvChangeEmail.setEnabled(false);
+        android.content.Context appContext = getApplicationContext();
+        AuthRepository.getInstance().logout(() -> {
+            Intent intent = new Intent(appContext, RegisterActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            appContext.startActivity(intent);
+            finish();
+        });
     }
 
     private void navigateToProfileSetup() {

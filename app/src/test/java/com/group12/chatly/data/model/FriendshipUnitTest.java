@@ -25,12 +25,14 @@ public class FriendshipUnitTest {
         f.setFriendshipId("id1");
         f.setRequesterId("req1");
         f.setReceiverId("rec1");
-        f.setStatus(Friendship.STATUS_ACCEPTED);
+        f.setStatus(Friendship.STATUS_BLOCKED);
+        f.setBlockedBy("req1");
 
         assertEquals("id1", f.getFriendshipId());
         assertEquals("req1", f.getRequesterId());
         assertEquals("rec1", f.getReceiverId());
-        assertEquals(Friendship.STATUS_ACCEPTED, f.getStatus());
+        assertEquals(Friendship.STATUS_BLOCKED, f.getStatus());
+        assertEquals("req1", f.getBlockedBy());
     }
 }
 

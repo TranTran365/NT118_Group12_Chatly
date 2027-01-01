@@ -1,11 +1,18 @@
 package com.group12.chatly;
 
 import android.app.Application;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.SharedPreferences;
+import android.os.Build;
 import android.util.Log;
+
+import androidx.appcompat.app.AppCompatDelegate;
 
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.group12.chatly.utils.FileUtils;
 import com.group12.chatly.utils.AppLockManager;
+import com.group12.chatly.service.ChatlyMessagingService;
 
 /**
  * Chatly Application class.
@@ -20,8 +27,14 @@ public class ChatlyApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        SharedPreferences preferences = getSharedPreferences("chatly_prefs", MODE_PRIVATE);
+        if (preferences.contains("dark_mode_enabled")) {
+            AppCompatDelegate.setDefaultNightMode(preferences.getBoolean("dark_mode_enabled", false)
+                    ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+        }
         instance = this;
         AppLockManager.init(this);
+        createNotificationChannel();
 
         // Initialize EmojiCompat
         com.group12.chatly.multimedia.EmojiHelper.initEmojiCompat(this);
@@ -52,6 +65,18 @@ public class ChatlyApplication extends Application {
                 com.group12.chatly.data.repository.AuthRepository.getInstance().updateOnlineStatus(online);
             }
         });
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        NotificationChannel channel = new NotificationChannel(
+                ChatlyMessagingService.CHANNEL_ID,
+                ChatlyMessagingService.CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("Notifications for incoming messages and calls");
+        manager.createNotificationChannel(channel);
     }
 
     public static ChatlyApplication getInstance() {

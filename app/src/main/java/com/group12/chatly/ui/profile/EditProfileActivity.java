@@ -1,7 +1,6 @@
 package com.group12.chatly.ui.profile;
 
-import android.graphics.Color;
-import android.net.Uri;
+import android.content.Context;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -11,8 +10,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.PickVisualMediaRequest;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -20,14 +17,11 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.bumptech.glide.Glide;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
-import com.group12.chatly.data.repository.AuthCallback;
-import com.group12.chatly.multimedia.MediaPickerHelper;
 import com.group12.chatly.viewmodel.ProfileViewModel;
 
 import java.util.Locale;
@@ -41,8 +35,10 @@ public class EditProfileActivity extends AppCompatActivity {
     private ImageView imgAvatar;
     private TextInputLayout tilFullName, tilPhone;
     private TextInputEditText etFullName, etBio, etEmail, etPhone;
+    private MaterialButton btnSave;
+    private boolean savePending = false;
 
-    private ActivityResultLauncher<PickVisualMediaRequest> imagePickerLauncher;
+    private AvatarSheetController avatarController;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,10 +56,10 @@ public class EditProfileActivity extends AppCompatActivity {
         etBio = findViewById(R.id.et_bio);
         etEmail = findViewById(R.id.et_email);
         etPhone = findViewById(R.id.et_phone);
-        MaterialButton btnSave = findViewById(R.id.btn_save);
+        btnSave = findViewById(R.id.btn_save);
 
         setupInsets();
-        setupImagePicker();
+        setupAvatarController();
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_change_photo).setOnClickListener(v -> showChangePhotoSheet());
@@ -82,30 +78,20 @@ public class EditProfileActivity extends AppCompatActivity {
         profileViewModel.loadUserProfile();
     }
 
-    private void setupImagePicker() {
-        imagePickerLauncher = MediaPickerHelper.registerSingleImagePicker(this, this::uploadAvatar);
+    private void setupAvatarController() {
+        avatarController = new AvatarSheetController(this, new AvatarSheetController.Host() {
+            @Override public Context getHostContext() { return EditProfileActivity.this; }
+            @Override public ProfileViewModel getProfileViewModel() { return profileViewModel; }
+            @Override public ImageView getAvatarImageView() { return imgAvatar; }
+            @Override public TextView getInitialsTextView() { return tvInitials; }
+            @Override public boolean isHostAlive() { return !isFinishing() && !isDestroyed(); }
+        });
     }
 
-    private void uploadAvatar(Uri uri) {
-        Toast.makeText(this, "Uploading avatar...", Toast.LENGTH_SHORT).show();
-        profileViewModel.uploadAvatar(uri, new AuthCallback<String>() {
-            @Override
-            public void onSuccess(String downloadUrl) {
-                Toast.makeText(EditProfileActivity.this, "Avatar updated!", Toast.LENGTH_SHORT).show();
-                if (imgAvatar != null) {
-                    Glide.with(EditProfileActivity.this)
-                            .load(downloadUrl)
-                            .circleCrop()
-                            .into(imgAvatar);
-                    if (tvInitials != null) tvInitials.setVisibility(View.GONE);
-                }
-            }
-
-            @Override
-            public void onFailure(String errorMessage) {
-                Toast.makeText(EditProfileActivity.this, "Failed: " + errorMessage, Toast.LENGTH_SHORT).show();
-            }
-        });
+    @Override
+    protected void onDestroy() {
+        if (avatarController != null) avatarController.shutdown();
+        super.onDestroy();
     }
 
     private void setupInsets() {
@@ -138,6 +124,26 @@ public class EditProfileActivity extends AppCompatActivity {
                         .circleCrop()
                         .into(imgAvatar);
                 tvInitials.setVisibility(View.GONE);
+            } else if (imgAvatar != null) {
+                Glide.with(this).clear(imgAvatar);
+                imgAvatar.setImageDrawable(null);
+                tvInitials.setVisibility(View.VISIBLE);
+            }
+        });
+
+        profileViewModel.getProfileUpdateState().observe(this, state -> {
+            if (state == null || !savePending) return;
+            if (state.isLoading()) {
+                btnSave.setEnabled(false);
+            } else if (state.isSuccess()) {
+                savePending = false;
+                btnSave.setEnabled(true);
+                Toast.makeText(this, "Profile saved successfully!", Toast.LENGTH_SHORT).show();
+                finish();
+            } else if (state.isError()) {
+                savePending = false;
+                btnSave.setEnabled(true);
+                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -163,25 +169,14 @@ public class EditProfileActivity extends AppCompatActivity {
             return;
         }
 
+        savePending = true;
         profileViewModel.updateProfile(name, bio, phone);
-        Toast.makeText(this, "Profile saved successfully!", Toast.LENGTH_SHORT).show();
-        finish();
     }
 
     private void showChangePhotoSheet() {
-        BottomSheetDialog sheet = new BottomSheetDialog(this);
-        View content = getLayoutInflater().inflate(R.layout.sheet_change_photo, null, false);
-        sheet.setContentView(content);
-
-        View parent = (View) content.getParent();
-        parent.setBackgroundColor(Color.TRANSPARENT);
-
-        content.findViewById(R.id.btn_sheet_close).setOnClickListener(v -> sheet.dismiss());
-        content.findViewById(R.id.row_choose_gallery).setOnClickListener(v -> {
-            sheet.dismiss();
-            MediaPickerHelper.launchSingleImagePicker(imagePickerLauncher);
-        });
-        sheet.show();
+        if (avatarController != null) {
+            avatarController.showSheet(getLayoutInflater());
+        }
     }
 
     private static String initialsOf(String name) {

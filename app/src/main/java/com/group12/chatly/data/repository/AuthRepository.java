@@ -8,11 +8,15 @@ import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.auth.UserProfileChangeRequest;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.installations.FirebaseInstallations;
 import com.group12.chatly.data.model.User;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Repository responsible for user authentication and user profile management in Firebase.
@@ -305,6 +309,17 @@ public class AuthRepository {
                         if (snapshot != null && snapshot.exists()) {
                             User user = snapshot.toObject(User.class);
                             if (user != null) {
+                                String authEmail = firebaseUser.getEmail();
+                                if (authEmail != null && !authEmail.trim().isEmpty()
+                                        && !authEmail.trim().equalsIgnoreCase(user.getEmail())) {
+                                    user.setEmail(authEmail.trim());
+                                    java.util.Map<String, Object> emailSync = new java.util.HashMap<>();
+                                    emailSync.put("email", user.getEmail());
+                                    emailSync.put("emailLower", user.getEmailLower());
+                                    firestore.collection(COLLECTION_USERS)
+                                            .document(firebaseUser.getUid())
+                                            .update(emailSync);
+                                }
                                 if (callbackDispatched.compareAndSet(false, true)) {
                                     callback.onSuccess(user);
                                 }
@@ -346,7 +361,10 @@ public class AuthRepository {
         }
 
         java.util.Map<String, Object> updates = new java.util.HashMap<>();
-        if (displayName != null) updates.put("displayName", displayName);
+        if (displayName != null) {
+            updates.put("displayName", displayName);
+            updates.put("displayNameLower", displayName.toLowerCase().trim());
+        }
         if (bio != null) updates.put("bio", bio);
         if (avatarUrl != null) updates.put("avatarUrl", avatarUrl);
 
@@ -381,25 +399,77 @@ public class AuthRepository {
         }
     }
 
-    /**
-     * Updates the FCM device token in the user's Firestore document.
-     */
+    /** Stores this installation's token in a private per-user device document. */
     public void updateFcmToken(@NonNull String token, @Nullable AuthCallback<Void> callback) {
         String uid = getCurrentUserId();
         if (uid == null) {
             if (callback != null) callback.onFailure("User is not authenticated.");
             return;
         }
-
-        firestore.collection(COLLECTION_USERS)
-                .document(uid)
-                .update("fcmToken", token)
-                .addOnSuccessListener(aVoid -> {
-                    if (callback != null) callback.onSuccess(null);
+        FirebaseInstallations.getInstance().getId()
+                .addOnSuccessListener(installationId -> {
+                    Map<String, Object> device = new HashMap<>();
+                    device.put("fcmToken", token);
+                    device.put("updatedAt", FieldValue.serverTimestamp());
+                    firestore.collection(COLLECTION_USERS).document(uid)
+                            .collection("devices").document(installationId)
+                            .set(device)
+                            .addOnSuccessListener(unused -> {
+                                com.google.firebase.firestore.DocumentReference userRef =
+                                        firestore.collection(COLLECTION_USERS).document(uid);
+                                userRef.collection("devices").whereEqualTo("fcmToken", token).get()
+                                        .addOnSuccessListener(snapshot -> {
+                                            com.google.firebase.firestore.WriteBatch batch = firestore.batch();
+                                            int staleDeviceCount = 0;
+                                            for (DocumentSnapshot oldDevice : snapshot.getDocuments()) {
+                                                if (!installationId.equals(oldDevice.getId())) {
+                                                    batch.delete(oldDevice.getReference());
+                                                    staleDeviceCount++;
+                                                }
+                                            }
+                                            if (staleDeviceCount == 0) {
+                                                removeLegacyPublicToken(userRef, callback);
+                                            } else {
+                                                batch.commit().addOnCompleteListener(cleanupTask ->
+                                                        removeLegacyPublicToken(userRef, callback));
+                                            }
+                                        })
+                                        .addOnFailureListener(e -> {
+                                            if (callback != null) callback.onFailure(
+                                                    e != null ? e.getMessage() : "Failed to clean old device tokens.");
+                                        });
+                            })
+                            .addOnFailureListener(e -> {
+                                if (callback != null) callback.onFailure(
+                                        e != null ? e.getMessage() : "Failed to save FCM device token.");
+                            });
                 })
                 .addOnFailureListener(e -> {
-                    if (callback != null) callback.onFailure(e != null ? e.getMessage() : "Failed to update FCM token.");
+                    if (callback != null) callback.onFailure(
+                            e != null ? e.getMessage() : "Failed to identify this app installation.");
                 });
+    }
+
+    private void removeLegacyPublicToken(
+            @NonNull com.google.firebase.firestore.DocumentReference userRef,
+            @Nullable AuthCallback<Void> callback) {
+        userRef.get().addOnSuccessListener(snapshot -> {
+            if (!snapshot.contains("fcmToken")) {
+                if (callback != null) callback.onSuccess(null);
+                return;
+            }
+            userRef.update("fcmToken", FieldValue.delete())
+                    .addOnSuccessListener(unused -> {
+                        if (callback != null) callback.onSuccess(null);
+                    })
+                    .addOnFailureListener(e -> {
+                        if (callback != null) callback.onFailure(
+                                e != null ? e.getMessage() : "Failed to remove legacy public token.");
+                    });
+        }).addOnFailureListener(e -> {
+            if (callback != null) callback.onFailure(
+                    e != null ? e.getMessage() : "Failed to inspect legacy user token.");
+        });
     }
 
     /**
@@ -422,38 +492,81 @@ public class AuthRepository {
         }
     }
 
-    public boolean hasPasswordProvider() {
-        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
-        if (u == null) return false;
-        for (com.google.firebase.auth.UserInfo i : u.getProviderData()) {
-            if ("password".equals(i.getProviderId())) return true;
-        }
-        return false;
-    }
-
-    public void changePassword(@NonNull String current, @NonNull String next,
-                               @NonNull AuthCallback<Void> callback) {
-        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
-        if (u == null || u.getEmail() == null) {
-            callback.onFailure("User is not authenticated.");
-            return;
-        }
-        u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(u.getEmail(), current))
-                .addOnSuccessListener(a -> u.updatePassword(next)
-                        .addOnSuccessListener(b -> callback.onSuccess(null))
-                        .addOnFailureListener(e -> callback.onFailure(e.getMessage())))
-                .addOnFailureListener(e -> callback.onFailure(
-                        e instanceof com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-                                ? "Current password is incorrect" : e.getMessage()));
-    }
-
     /**
      * Signs out the current user.
      */
     public void logout() {
+        logout(null);
+    }
+
+    public void logout(@Nullable Runnable onDone) {
         updateOnlineStatus(false);
-        com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
-        firebaseAuth.signOut();
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null) {
+            firebaseAuth.signOut();
+            if (onDone != null) onDone.run();
+            return;
+        }
+
+        AtomicBoolean done = new AtomicBoolean(false);
+        Runnable finish = () -> {
+            if (done.compareAndSet(false, true)) {
+                try {
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+                } catch (Exception ignored) {
+                }
+                firebaseAuth.signOut();
+                if (onDone != null) onDone.run();
+            }
+        };
+
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(finish, 3000);
+        } catch (Exception ignored) {
+            // Might fail in JVM unit tests where Looper isn't mocked
+        }
+
+        String uid = user.getUid();
+        try {
+            FirebaseInstallations.getInstance().getId().addOnCompleteListener(task -> {
+                if (!task.isSuccessful() || task.getResult() == null) {
+                    finish.run();
+                    return;
+                }
+                String installationId = task.getResult();
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                        .addOnCompleteListener(tokenTask -> {
+                            com.google.firebase.firestore.CollectionReference devices =
+                                    firestore.collection(COLLECTION_USERS).document(uid).collection("devices");
+                            devices.get().addOnCompleteListener(devicesTask -> {
+                                if (devicesTask.isSuccessful() && devicesTask.getResult() != null) {
+                                    com.google.firebase.firestore.WriteBatch batch = firestore.batch();
+                                    int deviceCount = 0;
+                                    for (DocumentSnapshot device : devicesTask.getResult().getDocuments()) {
+                                        String storedToken = device.getString("fcmToken");
+                                        boolean currentInstallation = installationId.equals(device.getId());
+                                        boolean currentToken = tokenTask.isSuccessful()
+                                                && tokenTask.getResult() != null
+                                                && tokenTask.getResult().equals(storedToken);
+                                        if (currentInstallation || currentToken) {
+                                            batch.delete(device.getReference());
+                                            deviceCount++;
+                                        }
+                                    }
+                                    if (deviceCount == 0) {
+                                        finish.run();
+                                    } else {
+                                        batch.commit().addOnCompleteListener(unused -> finish.run());
+                                    }
+                                } else {
+                                    finish.run();
+                                }
+                            });
+                        });
+            });
+        } catch (Exception ignored) {
+            finish.run();
+        }
     }
 
     /**
@@ -470,14 +583,73 @@ public class AuthRepository {
         }
 
         String uid = firebaseUser.getUid();
-        java.util.Map<String, Object> data = new java.util.HashMap<>();
-        data.put("displayName", fullName);
-        data.put("bio", bio);
-        data.put("phoneNumber", phone);
-        firestore.collection(COLLECTION_USERS).document(uid)
-                .set(data, com.google.firebase.firestore.SetOptions.merge())
+        firestore.collection(COLLECTION_USERS)
+                .document(uid)
+                .update("displayName", fullName,
+                        "displayNameLower", fullName.toLowerCase().trim(),
+                        "bio", bio,
+                        "phoneNumber", phone)
                 .addOnSuccessListener(aVoid -> getCurrentUserProfile(callback))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /**
+     * Updates only the user's phone number in Firestore.
+     */
+    public void updatePhoneNumber(@NonNull String phone, @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        String trimmed = phone.trim();
+        firestore.collection(COLLECTION_USERS)
+                .document(firebaseUser.getUid())
+                .update("phoneNumber", trimmed)
+                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to update phone number."));
+    }
+
+    public void updateNotificationPreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        updateUserPreference("notificationsEnabled", enabled, callback);
+    }
+
+    public void updateDarkModePreference(boolean enabled, @NonNull AuthCallback<Void> callback) {
+        updateUserPreference("darkModeEnabled", enabled, callback);
+    }
+
+    private void updateUserPreference(@NonNull String field, boolean enabled,
+                                      @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        firestore.collection(COLLECTION_USERS).document(firebaseUser.getUid())
+                .update(field, enabled)
+                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                .addOnFailureListener(error -> callback.onFailure(
+                        error != null && error.getMessage() != null
+                                ? error.getMessage() : "Failed to save preference."));
+    }
+
+    /**
+     * Sends a verification email before updating the user's Firebase Auth email address.
+     */
+    public void requestEmailUpdate(@NonNull String newEmail, @NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+        String trimmed = newEmail.trim();
+        if (trimmed.isEmpty()) {
+            callback.onFailure("Email cannot be empty.");
+            return;
+        }
+        firebaseUser.verifyBeforeUpdateEmail(trimmed)
+                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to request email update."));
     }
 
     /**
@@ -514,6 +686,97 @@ public class AuthRepository {
                     } else {
                         String msg = task.getException() != null ? task.getException().getMessage() : "Upload failed.";
                         callback.onFailure(msg);
+                    }
+                });
+    }
+
+    /**
+     * Removes the user's avatar URL from Firestore and deletes the stored avatar image if present.
+     */
+    public void removeAvatar(@NonNull AuthCallback<Void> callback) {
+        FirebaseUser firebaseUser = firebaseAuth.getCurrentUser();
+        if (firebaseUser == null) {
+            callback.onFailure("No authenticated user.");
+            return;
+        }
+
+        String uid = firebaseUser.getUid();
+        firestore.collection(COLLECTION_USERS)
+                .document(uid)
+                .update("avatarUrl", "")
+                .addOnSuccessListener(aVoid -> {
+                    try {
+                        StorageRepository.getInstance().deleteAvatar(uid, null);
+                    } catch (Exception ignored) {
+                    }
+                    callback.onSuccess(null);
+                })
+                .addOnFailureListener(e -> callback.onFailure(
+                        e != null && e.getMessage() != null ? e.getMessage() : "Failed to remove avatar."));
+    }
+
+    /**
+     * Realtime listener for a single user document (presence, displayName, avatarUrl).
+     */
+    public com.google.firebase.firestore.ListenerRegistration listenUserById(
+            @NonNull String uid,
+            @NonNull AuthCallback<User> callback) {
+        return firestore.collection(COLLECTION_USERS)
+                .document(uid)
+                .addSnapshotListener((doc, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    if (doc != null && doc.exists()) {
+                        User user = doc.toObject(User.class);
+                        if (user != null) {
+                            callback.onSuccess(user);
+                        }
+                    }
+                });
+    }
+
+    /**
+     * Checks whether the current user signed in via password provider.
+     */
+    public boolean hasPasswordProvider() {
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null) return false;
+        for (com.google.firebase.auth.UserInfo profile : user.getProviderData()) {
+            if (com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID.equals(profile.getProviderId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Re-authenticates the current user with their current password and updates it to newPassword.
+     */
+    public void changePassword(@NonNull String currentPassword,
+                               @NonNull String newPassword,
+                               @NonNull AuthCallback<Void> callback) {
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null || user.getEmail() == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+
+        AuthCredential credential = com.google.firebase.auth.EmailAuthProvider
+                .getCredential(user.getEmail(), currentPassword);
+
+        user.reauthenticate(credential)
+                .addOnSuccessListener(aVoid -> user.updatePassword(newPassword)
+                        .addOnSuccessListener(unused -> callback.onSuccess(null))
+                        .addOnFailureListener(e -> callback.onFailure(
+                                e != null && e.getMessage() != null ? e.getMessage() : "Failed to update password.")))
+                .addOnFailureListener(e -> {
+                    if (e instanceof com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) {
+                        callback.onFailure("Current password is incorrect");
+                    } else {
+                        String msg = e != null ? e.getMessage() : null;
+                        callback.onFailure(msg != null && !msg.isEmpty() ? msg : "Failed to authenticate.");
                     }
                 });
     }

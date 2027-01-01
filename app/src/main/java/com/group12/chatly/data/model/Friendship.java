@@ -17,6 +17,7 @@ public class Friendship implements Serializable {
     private String requesterId;
     private String receiverId;
     private String status;
+    private String blockedBy;
     private Timestamp createdAt;
     private Timestamp updatedAt;
 
@@ -65,6 +66,14 @@ public class Friendship implements Serializable {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getBlockedBy() {
+        return blockedBy;
+    }
+
+    public void setBlockedBy(String blockedBy) {
+        this.blockedBy = blockedBy;
     }
 
     public Timestamp getCreatedAt() {

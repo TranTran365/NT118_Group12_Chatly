@@ -42,5 +42,17 @@ public class UserUnitTest {
         assertEquals(false, user.isOnline());
         assertEquals("fcm_sample_token", user.getFcmToken());
     }
+
+    @Test
+    public void testLowerCaseFields() {
+        User user = new User("uid123", "Alex Morgan", "Alex@Example.COM");
+        assertEquals("alex morgan", user.getDisplayNameLower());
+        assertEquals("alex@example.com", user.getEmailLower());
+
+        user.setDisplayName("John DOE");
+        user.setEmail("John.Doe@Gmail.COM");
+        assertEquals("john doe", user.getDisplayNameLower());
+        assertEquals("john.doe@gmail.com", user.getEmailLower());
+    }
 }
 

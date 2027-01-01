@@ -3,8 +3,6 @@ package com.group12.chatly.ui.profile;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,11 +10,10 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.PickVisualMediaRequest;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
@@ -26,12 +23,11 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.bumptech.glide.Glide;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.group12.chatly.ChatlyApplication;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
-import com.group12.chatly.multimedia.MediaPickerHelper;
 import com.group12.chatly.ui.welcome.WelcomeActivity;
 import com.group12.chatly.utils.AppLockManager;
 import com.group12.chatly.utils.PinManager;
@@ -43,13 +39,15 @@ public class ProfileFragment extends Fragment {
 
     private static final String PREFS = "chatly_prefs";
     private static final String KEY_NOTIFICATIONS = "notifications_enabled";
+    private static final String KEY_DARK_MODE = "dark_mode_enabled";
 
     private TextView tvInitials, tvDisplayName, tvBio;
     private ImageView imgAvatar;
     private SwitchCompat swNotifications, swDarkMode;
 
     private ProfileViewModel profileViewModel;
-    private ActivityResultLauncher<PickVisualMediaRequest> imagePickerLauncher;
+    private AvatarSheetController avatarController;
+    private boolean updatingPreferences;
 
     public ProfileFragment() {
         super(R.layout.fragment_profile);
@@ -58,7 +56,19 @@ public class ProfileFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        imagePickerLauncher = MediaPickerHelper.registerSingleImagePicker(this, this::uploadAvatar);
+        avatarController = new AvatarSheetController(this, new AvatarSheetController.Host() {
+            @Override public Context getHostContext() { return getContext(); }
+            @Override public ProfileViewModel getProfileViewModel() { return profileViewModel; }
+            @Override public ImageView getAvatarImageView() { return imgAvatar; }
+            @Override public TextView getInitialsTextView() { return tvInitials; }
+            @Override public boolean isHostAlive() { return isAdded() && getContext() != null; }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        if (avatarController != null) avatarController.shutdown();
+        super.onDestroy();
     }
 
     @Override
@@ -117,6 +127,7 @@ public class ProfileFragment extends Fragment {
                 tvDisplayName.setText(name);
                 tvBio.setText(bio);
                 tvInitials.setText(initialsOf(name));
+                syncPreferenceSwitches(user);
 
                 if (user.getAvatarUrl() != null && !user.getAvatarUrl().trim().isEmpty() && getContext() != null) {
                     Glide.with(this)
@@ -125,6 +136,8 @@ public class ProfileFragment extends Fragment {
                             .into(imgAvatar);
                     tvInitials.setVisibility(View.GONE);
                 } else {
+                    if (getContext() != null) Glide.with(this).clear(imgAvatar);
+                    imgAvatar.setImageDrawable(null);
                     tvInitials.setVisibility(View.VISIBLE);
                 }
             } else if (state.isError()) {
@@ -140,11 +153,63 @@ public class ProfileFragment extends Fragment {
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
         swNotifications.setChecked(prefs.getBoolean(KEY_NOTIFICATIONS, true));
-        swNotifications.setOnCheckedChangeListener((button, checked) ->
-                prefs.edit().putBoolean(KEY_NOTIFICATIONS, checked).apply());
+        swDarkMode.setChecked(prefs.getBoolean(KEY_DARK_MODE, false));
+        swNotifications.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPreferences) return;
+            boolean previous = !checked;
+            prefs.edit().putBoolean(KEY_NOTIFICATIONS, checked).apply();
+            profileViewModel.updateNotificationPreference(checked, preferenceCallback(
+                    swNotifications, previous, KEY_NOTIFICATIONS, prefs));
+        });
+        swDarkMode.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPreferences) return;
+            boolean previous = !checked;
+            prefs.edit().putBoolean(KEY_DARK_MODE, checked).apply();
+            applyDarkMode(checked);
+            profileViewModel.updateDarkModePreference(checked, preferenceCallback(
+                    swDarkMode, previous, KEY_DARK_MODE, prefs));
+        });
 
         root.findViewById(R.id.row_notifications).setOnClickListener(v -> swNotifications.toggle());
         root.findViewById(R.id.row_dark_mode).setOnClickListener(v -> swDarkMode.toggle());
+    }
+
+    private void syncPreferenceSwitches(User user) {
+        if (getContext() == null) return;
+        SharedPreferences prefs = requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        updatingPreferences = true;
+        swNotifications.setChecked(user.isNotificationsEnabled());
+        swDarkMode.setChecked(user.isDarkModeEnabled());
+        updatingPreferences = false;
+        prefs.edit()
+                .putBoolean(KEY_NOTIFICATIONS, user.isNotificationsEnabled())
+                .putBoolean(KEY_DARK_MODE, user.isDarkModeEnabled())
+                .apply();
+        applyDarkMode(user.isDarkModeEnabled());
+    }
+
+    private AuthCallback<Void> preferenceCallback(SwitchCompat target, boolean previous,
+                                                   String key, SharedPreferences prefs) {
+        return new AuthCallback<>() {
+            @Override public void onSuccess(Void result) { }
+
+            @Override
+            @SuppressWarnings("IfCanBeSwitch")
+            public void onFailure(String errorMessage) {
+                if (getContext() == null) return;
+                prefs.edit().putBoolean(key, previous).apply();
+                updatingPreferences = true;
+                target.setChecked(previous);
+                updatingPreferences = false;
+                if (KEY_DARK_MODE.equals(key)) applyDarkMode(previous);
+                Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+            }
+        };
+    }
+
+    private void applyDarkMode(boolean enabled) {
+        AppCompatDelegate.setDefaultNightMode(enabled
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
     private void setupRows(View root) {
@@ -153,61 +218,98 @@ public class ProfileFragment extends Fragment {
         root.findViewById(R.id.row_edit_profile).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), EditProfileActivity.class)));
 
-        root.findViewById(R.id.row_email).setOnClickListener(v -> {
-            // TODO: đổi email
-        });
-        root.findViewById(R.id.row_phone).setOnClickListener(v -> {
-            // TODO: đổi số điện thoại
-        });
+        root.findViewById(R.id.row_email).setOnClickListener(v -> showUpdateEmailDialog());
+        root.findViewById(R.id.row_phone).setOnClickListener(v -> showUpdatePhoneDialog());
         root.findViewById(R.id.row_privacy).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), PrivacySecurityActivity.class)));
         root.findViewById(R.id.row_logout).setOnClickListener(v -> showLogoutDialog());
     }
 
-    private void showChangePhotoSheet() {
-        if (getContext() == null) return;
-        BottomSheetDialog sheet = new BottomSheetDialog(requireContext());
-        View content = getLayoutInflater().inflate(R.layout.sheet_change_photo, null, false);
-        sheet.setContentView(content);
+    private void showUpdateEmailDialog() {
+        User current = profileViewModel.getUserProfileState().getValue() != null
+                ? profileViewModel.getUserProfileState().getValue().getData() : null;
+        String initial = current != null && current.getEmail() != null ? current.getEmail() : "";
+        int inputType = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
 
-        View parent = (View) content.getParent();
-        if (parent != null) {
-            parent.setBackgroundColor(Color.TRANSPARENT);
-        }
-
-        content.findViewById(R.id.btn_sheet_close).setOnClickListener(v -> sheet.dismiss());
-        content.findViewById(R.id.row_choose_gallery).setOnClickListener(v -> {
-            sheet.dismiss();
-            MediaPickerHelper.launchSingleImagePicker(imagePickerLauncher);
-        });
-        sheet.show();
-    }
-
-    private void uploadAvatar(Uri uri) {
-        if (getContext() == null) return;
-        Toast.makeText(requireContext(), "Uploading avatar...", Toast.LENGTH_SHORT).show();
-        profileViewModel.uploadAvatar(uri, new AuthCallback<String>() {
-            @Override
-            public void onSuccess(String downloadUrl) {
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), "Avatar updated!", Toast.LENGTH_SHORT).show();
-                    if (imgAvatar != null) {
-                        Glide.with(ProfileFragment.this)
-                                .load(downloadUrl)
-                                .circleCrop()
-                                .into(imgAvatar);
-                        if (tvInitials != null) tvInitials.setVisibility(View.GONE);
+        showEditFieldDialog(R.string.profile_email, inputType, initial, newEmail -> {
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(newEmail).matches()) {
+                Toast.makeText(requireContext(), R.string.register_error_email, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            profileViewModel.requestEmailUpdate(newEmail, new AuthCallback<>() {
+                @Override
+                public void onSuccess(Void result) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), R.string.verify_email_sent, Toast.LENGTH_LONG).show();
                     }
                 }
-            }
 
-            @Override
-            public void onFailure(String errorMessage) {
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), "Failed: " + errorMessage, Toast.LENGTH_SHORT).show();
+                @Override
+                public void onFailure(String errorMessage) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+                    }
                 }
-            }
+            });
         });
+    }
+
+    private void showUpdatePhoneDialog() {
+        User current = profileViewModel.getUserProfileState().getValue() != null
+                ? profileViewModel.getUserProfileState().getValue().getData() : null;
+        String initial = current != null && current.getPhoneNumber() != null ? current.getPhoneNumber() : "";
+
+        showEditFieldDialog(R.string.profile_phone, android.text.InputType.TYPE_CLASS_PHONE, initial, newPhone -> {
+            if (!newPhone.isEmpty() && !android.util.Patterns.PHONE.matcher(newPhone).matches()) {
+                Toast.makeText(requireContext(), R.string.edit_error_phone, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            profileViewModel.updatePhoneNumber(newPhone, new AuthCallback<>() {
+                @Override
+                public void onSuccess(Void result) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), R.string.profile_phone, Toast.LENGTH_SHORT).show();
+                    }
+                }
+
+                @Override
+                public void onFailure(String errorMessage) {
+                    if (getContext() != null) {
+                        Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        });
+    }
+
+    private void showEditFieldDialog(int titleRes,
+                                     int inputType,
+                                     String initialValue,
+                                     java.util.function.Consumer<String> onConfirm) {
+        if (getContext() == null) return;
+        android.widget.EditText input = new android.widget.EditText(requireContext());
+        input.setInputType(inputType);
+        input.setText(initialValue);
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout container = new android.widget.FrameLayout(requireContext());
+        container.setPadding(pad, pad / 2, pad, 0);
+        container.addView(input);
+
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(titleRes)
+                .setView(container)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> onConfirm.accept(input.getText().toString().trim()))
+                .show();
+    }
+
+
+
+    private void showChangePhotoSheet() {
+        if (avatarController != null && getContext() != null) {
+            avatarController.showSheet(getLayoutInflater());
+        }
     }
 
     private void showLogoutDialog() {
@@ -222,8 +324,12 @@ public class ProfileFragment extends Fragment {
                 .setBackgroundInsetEnd(inset)
                 .create();
 
-        content.findViewById(R.id.btn_logout_stay).setOnClickListener(v -> dialog.dismiss());
-        content.findViewById(R.id.btn_logout_confirm).setOnClickListener(v -> {
+        View btnConfirm = content.findViewById(R.id.btn_logout_confirm);
+        View btnStay = content.findViewById(R.id.btn_logout_stay);
+        btnStay.setOnClickListener(v -> dialog.dismiss());
+        btnConfirm.setOnClickListener(v -> {
+            btnConfirm.setEnabled(false);
+            btnStay.setEnabled(false);
             dialog.dismiss();
             logout();
         });
@@ -231,13 +337,17 @@ public class ProfileFragment extends Fragment {
     }
 
     private void logout() {
-        PinManager.getInstance(requireContext()).clear();
-        AppLockManager.reset();
-        profileViewModel.logout();
-
-        Intent intent = new Intent(requireContext(), WelcomeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
+        Context appContext = requireContext().getApplicationContext();
+        profileViewModel.logout(() -> {
+            PinManager.getInstance(appContext).clear();
+            AppLockManager.reset();
+            if (ChatlyApplication.getInstance() != null) {
+                ChatlyApplication.getInstance().uninitCallService();
+            }
+            Intent intent = new Intent(appContext, WelcomeActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            appContext.startActivity(intent);
+        });
     }
 
     private static String initialsOf(@Nullable String name) {

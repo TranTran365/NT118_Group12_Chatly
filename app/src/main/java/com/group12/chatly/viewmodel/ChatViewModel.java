@@ -105,6 +105,32 @@ public class ChatViewModel extends ViewModel {
     }
 
     /**
+     * Creates a new Group Chat with selected members and optional avatar image.
+     */
+    public void createGroupChat(@NonNull String groupName,
+                                @Nullable Uri avatarUri,
+                                @NonNull List<String> memberIds) {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) {
+            activeChatState.setValue(AuthState.error("User is not authenticated."));
+            return;
+        }
+
+        activeChatState.setValue(AuthState.loading());
+        chatRepository.createGroupChatWithAvatar(currentUid, groupName, avatarUri, memberIds, new AuthCallback<Chat>() {
+            @Override
+            public void onSuccess(Chat result) {
+                activeChatState.setValue(AuthState.success(result));
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                activeChatState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
+    /**
      * Listens to messages in real-time for given chatId.
      */
     public void startListeningMessages(@NonNull String chatId) {

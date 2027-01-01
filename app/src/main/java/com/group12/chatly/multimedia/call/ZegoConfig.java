@@ -1,13 +1,15 @@
 package com.group12.chatly.multimedia.call;
 
+import com.group12.chatly.BuildConfig;
+
 /**
  * ZEGOCLOUD configuration parameters.
- * Supports static defaults and runtime configuration.
+ * Reads defaults from BuildConfig (configured via local.properties) with safe runtime fallbacks.
  */
 public final class ZegoConfig {
 
-    public static final long DEFAULT_APP_ID = 1234567890L;
-    public static final String DEFAULT_APP_SIGN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    public static final long DEFAULT_APP_ID = BuildConfig.ZEGO_APP_ID;
+    public static final String DEFAULT_APP_SIGN = BuildConfig.ZEGO_APP_SIGN;
 
     private static long currentAppId = DEFAULT_APP_ID;
     private static String currentAppSign = DEFAULT_APP_SIGN;
@@ -31,8 +33,11 @@ public final class ZegoConfig {
     }
 
     public static synchronized boolean isConfigured() {
-        return currentAppId != DEFAULT_APP_ID && currentAppSign != null
-                && !DEFAULT_APP_SIGN.equals(currentAppSign) && currentAppSign.matches("[0-9a-fA-F]{64}");
+        return currentAppId > 0
+                && currentAppId != 1234567890L
+                && currentAppSign != null
+                && !currentAppSign.equals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                && currentAppSign.matches("[0-9a-fA-F]{64}");
     }
 
     public static synchronized void resetToDefault() {

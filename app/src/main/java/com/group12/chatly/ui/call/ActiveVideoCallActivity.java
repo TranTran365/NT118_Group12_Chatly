@@ -10,6 +10,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
 
@@ -20,6 +21,8 @@ public class ActiveVideoCallActivity extends AppCompatActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView tvTimerChip;
     private long startTime;
+    private ListenerRegistration callRoomListener;
+    private String callRoomId;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -48,6 +51,7 @@ public class ActiveVideoCallActivity extends AppCompatActivity {
         tvPeerChip.setText("");
 
         // người đối diện
+        callRoomId = getIntent().getStringExtra(CallControlHelper.EXTRA_CALL_ROOM_ID);
         String peerId = getIntent().getStringExtra("peer_id");
         String peerNameHint = getIntent().getStringExtra("peer_name");
         if (peerNameHint != null) {
@@ -70,20 +74,28 @@ public class ActiveVideoCallActivity extends AppCompatActivity {
         findViewById(R.id.btnMinimize).setOnClickListener(v -> finish());
         findViewById(R.id.btnMute).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: mute mic thật
+            CallControlHelper.setMicrophoneMute(this, v.isSelected());
         });
         findViewById(R.id.btnFlip).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: đổi camera trước/sau thật
         });
         findViewById(R.id.btnCameraOff).setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            // TODO: tắt/bật camera thật
         });
         findViewById(R.id.btnCancel).setOnClickListener(v -> {
-            // TODO: cập nhật call_rooms sang ENDED
+            long sec = (SystemClock.elapsedRealtime() - startTime) / 1000;
+            CallControlHelper.endCall(callRoomId, sec);
             finish();
         });
+
+        callRoomListener = CallControlHelper.observeCallRoom(
+                this, callRoomId, false, true, peerId, peerNameHint);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (callRoomListener != null) callRoomListener.remove();
     }
 
     @Override

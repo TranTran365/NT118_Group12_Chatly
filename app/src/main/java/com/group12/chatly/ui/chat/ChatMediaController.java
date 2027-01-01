@@ -50,6 +50,8 @@ final class ChatMediaController {
     private final String chatId;
     private final String senderId;
     private final String receiverId;
+    private String senderName = "";
+    private String senderAvatar = "";
     private final ChatRepository chatRepository;
     private final StorageRepository storageRepository;
     private final MessageAdapter adapter;
@@ -276,16 +278,35 @@ final class ChatMediaController {
     }
 
     private void sendUploadedMessage(Message message) {
-        chatRepository.sendMessage(chatId, receiverId, message, new AuthCallback<Void>() {
+        chatRepository.sendChatMessage(chatId, message, new AuthCallback<Void>() {
             @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
             @Override public void onFailure(String error) {
-                // If the user cancels, a trusted cleanup job must remove the orphaned object.
-                if (!isActive()) return;
-                new AlertDialog.Builder(activity).setMessage(R.string.chat_media_send_failed)
-                        .setPositiveButton(R.string.chat_media_retry, (dialog, which) -> sendUploadedMessage(message))
-                        .setNegativeButton(R.string.cancel, null).show();
+                if (!isActive()) {
+                    storageRepository.deleteFileByUrl(message.getContent(), null);
+                    return;
+                }
+                AtomicBoolean retrying = new AtomicBoolean(false);
+                AlertDialog dialog = new AlertDialog.Builder(activity)
+                        .setMessage(R.string.chat_media_send_failed)
+                        .setPositiveButton(R.string.chat_media_retry, (d, which) -> {
+                            retrying.set(true);
+                            sendUploadedMessage(message);
+                        })
+                        .setNegativeButton(R.string.cancel, null)
+                        .create();
+                dialog.setOnDismissListener(d -> {
+                    if (!retrying.get()) {
+                        storageRepository.deleteFileByUrl(message.getContent(), null);
+                    }
+                });
+                dialog.show();
             }
         });
+    }
+
+    void setSenderProfile(String name, String avatar) {
+        this.senderName = name != null ? name : "";
+        this.senderAvatar = avatar != null ? avatar : "";
     }
 
     private void discardUpload(File temporaryFile, Uri persistedUri) {
@@ -301,7 +322,10 @@ final class ChatMediaController {
     }
 
     private Message newMessage(String type, String content, Map<String, Object> metadata) {
-        return Message.newAttachment(chatId, senderId, receiverId, type, content, metadata);
+        Message msg = Message.newAttachment(chatId, senderId, receiverId, type, content, metadata);
+        msg.setSenderName(senderName);
+        msg.setSenderAvatar(senderAvatar);
+        return msg;
     }
 
     private void openRecorder() {
@@ -381,7 +405,7 @@ final class ChatMediaController {
                             meta.put("longitude", longitude);
                             meta.put("accuracy", (double) accuracy);
                             meta.put("address", coordinates);
-                            chatRepository.sendMessage(chatId, receiverId,
+                            chatRepository.sendChatMessage(chatId,
                                     newMessage(Message.TYPE_LOCATION, coordinates, meta), new AuthCallback<Void>() {
                                         @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
                                         @Override public void onFailure(String error) { showMessage(R.string.chat_media_send_failed); }

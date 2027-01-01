@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.google.firebase.firestore.DocumentReference;
@@ -114,14 +115,88 @@ public class ChatRepository {
 
         Chat groupChat = new Chat(chatId, Chat.TYPE_GROUP, allParticipants);
         groupChat.setName(groupName);
-        groupChat.setAvatarUrl(avatarUrl != null ? avatarUrl : "");
+        groupChat.setAvatarUrl(Objects.requireNonNullElse(avatarUrl, ""));
         groupChat.setAdminIds(Collections.singletonList(currentUserId));
+        Map<String, Long> unread = new HashMap<>();
+        for (String pid : allParticipants) {
+            unread.put(pid, 0L);
+        }
+        groupChat.setUnreadCount(unread);
 
         firestore.collection(COLLECTION_CHATS)
                 .document(chatId)
                 .set(groupChat)
                 .addOnSuccessListener(aVoid -> callback.onSuccess(groupChat))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /**
+     * Creates a new Group Chat room and uploads optional local avatar image.
+     */
+    public void createGroupChatWithAvatar(@NonNull String currentUserId,
+                                          @NonNull String groupName,
+                                          @Nullable Uri avatarUri,
+                                          @NonNull List<String> memberIds,
+                                          @NonNull AuthCallback<Chat> callback) {
+        String chatId = "group_" + UUID.randomUUID().toString();
+        List<String> allParticipants = new ArrayList<>(memberIds);
+        if (!allParticipants.contains(currentUserId)) {
+            allParticipants.add(currentUserId);
+        }
+
+        Chat groupChat = new Chat(chatId, Chat.TYPE_GROUP, allParticipants);
+        groupChat.setName(groupName);
+        groupChat.setAvatarUrl("");
+        groupChat.setAdminIds(Collections.singletonList(currentUserId));
+        Map<String, Long> unread = new HashMap<>();
+        for (String pid : allParticipants) unread.put(pid, 0L);
+        groupChat.setUnreadCount(unread);
+
+        firestore.collection(COLLECTION_CHATS).document(chatId).set(groupChat)
+                .addOnSuccessListener(unused -> {
+                    if (avatarUri == null) {
+                        callback.onSuccess(groupChat);
+                        return;
+                    }
+                    storageRepository.uploadGroupAvatar(chatId, avatarUri, new StorageCallback<>() {
+                        @Override public void onProgress(int percentage) { }
+
+                        @Override public void onSuccess(String downloadUrl) {
+                            firestore.collection(COLLECTION_CHATS).document(chatId)
+                                    .update("avatarUrl", downloadUrl, "updatedAt", FieldValue.serverTimestamp())
+                                    .addOnSuccessListener(done -> {
+                                        groupChat.setAvatarUrl(downloadUrl);
+                                        callback.onSuccess(groupChat);
+                                    })
+                                    .addOnFailureListener(error -> callback.onFailure(
+                                            "Group was created but avatar could not be saved: " + error.getMessage()));
+                        }
+
+                        @Override public void onFailure(String errorMessage) {
+                            callback.onFailure("Group was created but avatar upload failed: " + errorMessage);
+                        }
+                    });
+                })
+                .addOnFailureListener(error -> callback.onFailure(error.getMessage()));
+    }
+
+    /**
+     * Fetches a Chat document by ID.
+     */
+    public void getChatById(@NonNull String chatId, @NonNull AuthCallback<Chat> callback) {
+        firestore.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .get()
+                .addOnSuccessListener(doc -> {
+                    Chat chat = doc != null ? doc.toObject(Chat.class) : null;
+                    if (chat != null) {
+                        chat.setChatId(doc.getId());
+                        callback.onSuccess(chat);
+                    } else {
+                        callback.onFailure("Chat not found");
+                    }
+                })
+                .addOnFailureListener(e -> callback.onFailure(e.getMessage() != null ? e.getMessage() : "Failed to load chat."));
     }
 
     /**
@@ -259,7 +334,7 @@ public class ChatRepository {
                                 @NonNull String text,
                                 @NonNull AuthCallback<Message> callback) {
         Message msg = new Message(UUID.randomUUID().toString(), chatId, senderId, senderName, Message.TYPE_TEXT, text);
-        msg.setSenderAvatar(senderAvatar != null ? senderAvatar : "");
+        msg.setSenderAvatar(Objects.requireNonNullElse(senderAvatar, ""));
         sendMessage(msg, callback);
     }
 
@@ -273,7 +348,7 @@ public class ChatRepository {
                                  @NonNull Uri voiceUri,
                                  int durationSec,
                                  @NonNull AuthCallback<Message> callback) {
-        storageRepository.uploadVoiceMessage(chatId, voiceUri, new StorageCallback<String>() {
+        storageRepository.uploadVoiceMessage(chatId, voiceUri, new StorageCallback<>() {
             @Override
             public void onProgress(int percentage) {
             }
@@ -281,7 +356,7 @@ public class ChatRepository {
             @Override
             public void onSuccess(String downloadUrl) {
                 Message msg = new Message(UUID.randomUUID().toString(), chatId, senderId, senderName, Message.TYPE_VOICE, downloadUrl);
-                msg.setSenderAvatar(senderAvatar != null ? senderAvatar : "");
+                msg.setSenderAvatar(Objects.requireNonNullElse(senderAvatar, ""));
                 Map<String, Object> meta = new HashMap<>();
                 meta.put("duration", durationSec);
                 meta.put("mimeType", "audio/mp4");
@@ -308,7 +383,7 @@ public class ChatRepository {
                                  @NonNull String fileName,
                                  long fileSize,
                                  @NonNull AuthCallback<Message> callback) {
-        storageRepository.uploadChatMedia(chatId, mediaUri, mediaType, fileName, new StorageCallback<String>() {
+        storageRepository.uploadChatMedia(chatId, mediaUri, mediaType, fileName, new StorageCallback<>() {
             @Override
             public void onProgress(int percentage) {
             }
@@ -316,7 +391,7 @@ public class ChatRepository {
             @Override
             public void onSuccess(String downloadUrl) {
                 Message msg = new Message(UUID.randomUUID().toString(), chatId, senderId, senderName, mediaType, downloadUrl);
-                msg.setSenderAvatar(senderAvatar != null ? senderAvatar : "");
+                msg.setSenderAvatar(Objects.requireNonNullElse(senderAvatar, ""));
                 Map<String, Object> meta = new HashMap<>();
                 meta.put("fileName", fileName);
                 meta.put("fileSize", fileSize);
@@ -345,7 +420,7 @@ public class ChatRepository {
                                     @NonNull AuthCallback<Message> callback) {
         String coordContent = latitude + "," + longitude;
         Message msg = new Message(UUID.randomUUID().toString(), chatId, senderId, senderName, Message.TYPE_LOCATION, coordContent);
-        msg.setSenderAvatar(senderAvatar != null ? senderAvatar : "");
+        msg.setSenderAvatar(Objects.requireNonNullElse(senderAvatar, ""));
         Map<String, Object> meta = new HashMap<>();
         meta.put("address", address);
         meta.put("latitude", latitude);
@@ -402,6 +477,72 @@ public class ChatRepository {
                 });
     }
 
+    public interface PaginatedMessagesCallback {
+        void onSuccess(List<Message> messages, DocumentSnapshot lastDoc);
+        void onFailure(String errorMessage);
+    }
+
+    /**
+     * Loads historical messages with pagination support for infinite scrolling.
+     * Orders descending by createdAt (latest first), starts after lastVisibleDoc, up to pageSize.
+     *
+     * @param chatId         Target chat room ID
+     * @param lastVisibleDoc DocumentSnapshot of the oldest message currently displayed (or null for first page)
+     * @param pageSize       Maximum number of historical messages to retrieve
+     * @param callback       Callback delivering the list of messages in chronological order
+     */
+    @SuppressWarnings("unused")
+    public void loadMoreMessages(@NonNull String chatId,
+                                 @Nullable DocumentSnapshot lastVisibleDoc,
+                                 int pageSize,
+                                 @NonNull AuthCallback<List<Message>> callback) {
+        loadMoreMessages(chatId, lastVisibleDoc, pageSize, new PaginatedMessagesCallback() {
+            @Override
+            public void onSuccess(List<Message> messages, DocumentSnapshot lastDoc) {
+                callback.onSuccess(messages);
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
+    /**
+     * Loads historical messages with pagination support and delivers the new last visible DocumentSnapshot.
+     */
+    public void loadMoreMessages(@NonNull String chatId,
+                                 @Nullable DocumentSnapshot lastVisibleDoc,
+                                 int pageSize,
+                                 @NonNull PaginatedMessagesCallback callback) {
+        int limit = pageSize > 0 ? pageSize : 30;
+        Query baseQuery = firestore.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .collection(SUB_COLLECTION_MESSAGES)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit);
+
+        Query query = lastVisibleDoc != null ? baseQuery.startAfter(lastVisibleDoc) : baseQuery;
+
+        query.get()
+                .addOnSuccessListener(snapshot -> {
+                    List<Message> messages = new ArrayList<>();
+                    List<DocumentSnapshot> docs = (snapshot != null) ? snapshot.getDocuments() : Collections.emptyList();
+                    DocumentSnapshot newLastDoc = !docs.isEmpty() ? docs.get(docs.size() - 1) : null;
+                    for (DocumentSnapshot doc : docs) {
+                        Message m = doc.toObject(Message.class, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE);
+                        if (m != null) {
+                            m.setMessageId(doc.getId());
+                            messages.add(m);
+                        }
+                    }
+                    Collections.reverse(messages);
+                    callback.onSuccess(messages, newLastDoc);
+                })
+                .addOnFailureListener(e -> callback.onFailure(e.getMessage() != null ? e.getMessage() : "Failed to load more messages."));
+    }
+
     /**
      * Realtime listener for recent chats of the current user.
      */
@@ -432,6 +573,11 @@ public class ChatRepository {
         void onError(String error);
     }
 
+    public interface RecentMessagesListener {
+        void onMessagesUpdated(List<Message> messages, @Nullable DocumentSnapshot oldestDoc);
+        void onError(String error);
+    }
+
     public interface ChatsListener {
         void onChatsUpdated(List<Chat> chats);
         void onError(String error);
@@ -441,16 +587,12 @@ public class ChatRepository {
         void onChatChanged(Chat chat, boolean fromCache);
     }
 
-    /** Gửi tin trong 1 batch: ghi tin + cập nhật chats/{chatId} (participants, lastMessage, unreadCount). */
     /** Chat nhóm có id bắt đầu bằng "group_" (xem createGroupChat). */
     public static boolean isGroupChatId(String chatId) {
         return chatId != null && chatId.startsWith("group_");
     }
 
-    /**
-     * Gửi tin vào nhóm: KHÔNG ghi đè type/participants của nhóm (khác nhánh 1-1 bên dưới),
-     * tăng unreadCount cho mọi thành viên khác người gửi.
-     */
+    /** Gửi tin trong 1 batch: ghi tin + cập nhật chats/{chatId} (participants, lastMessage, unreadCount). */
     private void sendGroupMessage(String chatId, Message message, AuthCallback<Void> callback) {
         String senderId = message.getSenderId();
         DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
@@ -462,7 +604,7 @@ public class ChatRepository {
             lastMessage.put("text", previewOf(message));
             lastMessage.put("type", message.getType());
             lastMessage.put("timestamp", FieldValue.serverTimestamp());
-            lastMessage.put("readBy", Arrays.asList(senderId));
+            lastMessage.put("readBy", Collections.singletonList(senderId));
 
             Map<String, Object> updates = new HashMap<>();
             updates.put("lastMessage", lastMessage);
@@ -473,7 +615,7 @@ public class ChatRepository {
             Object participants = snapshot.get("participants");
             if (participants instanceof List) {
                 for (Object member : (List<?>) participants) {
-                    if (member instanceof String && !member.equals(senderId)) {
+                    if (member instanceof String && !Objects.equals(member, senderId)) {
                         updates.put("unreadCount." + member, FieldValue.increment(1));
                     }
                 }
@@ -507,7 +649,7 @@ public class ChatRepository {
         lastMessage.put("text", previewOf(message));
         lastMessage.put("type", message.getType());
         lastMessage.put("timestamp", FieldValue.serverTimestamp());
-        lastMessage.put("readBy", Arrays.asList(senderId));
+        lastMessage.put("readBy", Collections.singletonList(senderId));
 
         Map<String, Object> unread = new HashMap<>();
         unread.put(receiverId, FieldValue.increment(1));
@@ -532,6 +674,46 @@ public class ChatRepository {
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
+    /**
+     * Sends a message to an existing group chat without overwriting chat type/participants.
+     */
+    public void sendGroupMessage(@NonNull String chatId,
+                                 @Nullable List<String> participantIds,
+                                 @NonNull Message message,
+                                 @NonNull AuthCallback<Void> callback) {
+        String senderId = message.getSenderId();
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        DocumentReference msgRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document();
+
+        Map<String, Object> lastMessage = new HashMap<>();
+        lastMessage.put("senderId", senderId);
+        lastMessage.put("text", previewOf(message));
+        lastMessage.put("type", message.getType());
+        lastMessage.put("timestamp", FieldValue.serverTimestamp());
+        lastMessage.put("readBy", Collections.singletonList(senderId));
+
+        Map<String, Object> chatUpdates = new HashMap<>();
+        chatUpdates.put("lastMessage", lastMessage);
+        chatUpdates.put("lastReadAt." + senderId, FieldValue.serverTimestamp());
+        chatUpdates.put("unreadCount." + senderId, 0);
+        chatUpdates.put("updatedAt", FieldValue.serverTimestamp());
+
+        if (participantIds != null) {
+            for (String pid : participantIds) {
+                if (!Objects.equals(pid, senderId)) {
+                    chatUpdates.put("unreadCount." + pid, FieldValue.increment(1));
+                }
+            }
+        }
+
+        WriteBatch batch = firestore.batch();
+        batch.update(chatRef, chatUpdates);
+        batch.set(msgRef, message);
+        batch.commit()
+                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                .addOnFailureListener(e -> callback.onFailure(e.getMessage() != null ? e.getMessage() : "Failed to send message."));
+    }
+
     public ListenerRegistration listenForMessages(String chatId, MessagesListener listener) {
         return firestore.collection(COLLECTION_CHATS)
                 .document(chatId)
@@ -552,6 +734,41 @@ public class ChatRepository {
                             }
                         }
                         listener.onMessagesUpdated(messages);
+                    }
+                });
+    }
+
+    /**
+     * Listens to the most recent N messages in real time and exposes the oldest snapshot
+     * cursor so the caller can paginate older history with {@link #loadMoreMessages}.
+     */
+    @SuppressWarnings("unused")
+    public ListenerRegistration listenRecentMessages(@NonNull String chatId,
+                                                     int limit,
+                                                     @NonNull RecentMessagesListener listener) {
+        int pageLimit = limit > 0 ? limit : 50;
+        return firestore.collection(COLLECTION_CHATS)
+                .document(chatId)
+                .collection(SUB_COLLECTION_MESSAGES)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .limitToLast(pageLimit)
+                .addSnapshotListener((value, error) -> {
+                    if (error != null) {
+                        listener.onError(error.getMessage());
+                        return;
+                    }
+                    if (value != null) {
+                        List<DocumentSnapshot> docs = value.getDocuments();
+                        DocumentSnapshot oldestDoc = docs.isEmpty() ? null : docs.get(0);
+                        List<Message> messages = new ArrayList<>();
+                        for (DocumentSnapshot doc : docs) {
+                            Message msg = doc.toObject(Message.class, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE);
+                            if (msg != null) {
+                                msg.setMessageId(doc.getId());
+                                messages.add(msg);
+                            }
+                        }
+                        listener.onMessagesUpdated(messages, oldestDoc);
                     }
                 });
     }
@@ -623,6 +840,32 @@ public class ChatRepository {
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
+    /** Routes an attachment to the direct or group send path using the persisted chat type. */
+    public void sendChatMessage(@NonNull String chatId,
+                                @NonNull Message message,
+                                @NonNull AuthCallback<Void> callback) {
+        getChatById(chatId, new AuthCallback<>() {
+            @Override
+            @SuppressWarnings("IfCanBeSwitch")
+            public void onSuccess(Chat chat) {
+                if (Chat.TYPE_GROUP.equals(chat.getType())) {
+                    sendGroupMessage(chatId, chat.getParticipants(), message, callback);
+                    return;
+                }
+                String receiverId = chat.otherMemberId(message.getSenderId());
+                if (receiverId == null) {
+                    callback.onFailure("The chat does not contain another participant.");
+                    return;
+                }
+                sendMessage(chatId, receiverId, message, callback);
+            }
+
+            @Override public void onFailure(String errorMessage) {
+                callback.onFailure(errorMessage);
+            }
+        });
+    }
+
     public void getUserById(String uid, AuthCallback<User> callback) {
         firestore.collection("users").document(uid).get()
                 .addOnSuccessListener(doc -> {
@@ -650,7 +893,7 @@ public class ChatRepository {
     public void setReaction(String chatId, String messageId, String userId, String emoji, AuthCallback<Void> callback) {
         Map<String, Object> reactionData = new HashMap<>();
         Map<String, Object> userReaction = new HashMap<>();
-        userReaction.put(userId, emoji == null ? FieldValue.delete() : emoji);
+        userReaction.put(userId, Objects.requireNonNullElseGet(emoji, FieldValue::delete));
         reactionData.put("reactions", userReaction);
 
         firestore.collection(COLLECTION_CHATS)
@@ -663,11 +906,14 @@ public class ChatRepository {
     }
 
     private String previewOf(Message message) {
-        if (Message.TYPE_TEXT.equals(message.getType())
-                || Message.TYPE_SYSTEM.equals(message.getType())) {
-            return message.getContent();
+        String type = message.getType() != null ? message.getType() : "";
+        switch (type) {
+            case Message.TYPE_TEXT:
+            case Message.TYPE_SYSTEM:
+                return message.getContent();
+            default:
+                return message.getType();
         }
-        return message.getType();
     }
 }
 

@@ -285,14 +285,15 @@ public class LockPinActivity extends AppCompatActivity {
 
     /** Quên PIN: tắt khóa, đăng xuất, về màn Welcome. Đăng nhập lại là dùng app bình thường. */
     private void logoutAndReset() {
-        pinManager.clear();
-        AppLockManager.reset();
-        new ViewModelProvider(this).get(ProfileViewModel.class).logout();
-
-        Intent intent = new Intent(this, WelcomeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        ChatLockManager.clearAll(this);
+        android.content.Context appContext = getApplicationContext();
+        new ViewModelProvider(this).get(ProfileViewModel.class).logout(() -> {
+            pinManager.clear();
+            AppLockManager.reset();
+            Intent intent = new Intent(appContext, WelcomeActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            appContext.startActivity(intent);
+            ChatLockManager.clearAll(appContext);
+        });
     }
 
     // UI helpers

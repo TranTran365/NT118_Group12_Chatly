@@ -15,15 +15,17 @@ import androidx.core.app.NotificationCompat;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.MainActivity;
 import com.group12.chatly.R;
+import com.group12.chatly.ui.call.IncomingCallActivity;
+import com.group12.chatly.ui.call.IncomingVideoCallActivity;
+import com.group12.chatly.ui.chat.ChatActivity;
 import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.utils.ChatLockManager;
 import com.group12.chatly.utils.ChatMuteManager;
-import com.group12.chatly.ui.chat.ChatActivity;
 
 import java.util.Map;
 
@@ -47,24 +49,24 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
      * Persist or update token in Firestore for current logged-in user.
      */
     private void sendRegistrationToServer(String token) {
-        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user != null) {
-            FirebaseFirestore.getInstance()
-                    .collection("users")
-                    .document(user.getUid())
-                    .update("fcmToken", token)
-                    .addOnSuccessListener(aVoid -> Log.d(TAG, "FCM token updated successfully in Firestore"))
-                    .addOnFailureListener(e -> Log.e(TAG, "Failed to update FCM token in Firestore", e));
-        }
+        AuthRepository.getInstance().updateFcmToken(token, new com.group12.chatly.data.repository.AuthCallback<Void>() {
+            @Override public void onSuccess(Void result) {
+                Log.d(TAG, "FCM installation token updated successfully");
+            }
+
+            @Override public void onFailure(String errorMessage) {
+                Log.e(TAG, "Failed to update FCM installation token: " + errorMessage);
+            }
+        });
     }
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
+        if (FirebaseAuth.getInstance().getCurrentUser() == null) {
+            return;
+        }
         Log.d(TAG, "FCM message received from: " + remoteMessage.getFrom());
-        // Tắt công tắc Notifications trong Profile thì bỏ qua luôn
-        if (!getSharedPreferences("chatly_prefs", MODE_PRIVATE)
-                .getBoolean("notifications_enabled", true)) return;
 
         String title = null;
         String body = null;
@@ -78,6 +80,11 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
         // Check data payload (overrides or supplements notification)
         Map<String, String> data = remoteMessage.getData();
         if (data != null && !data.isEmpty()) {
+            FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+            String senderId = data.get("senderId");
+            if (currentUser != null && currentUser.getUid().equals(senderId)) {
+                return;
+            }
             if (title == null && data.containsKey("title")) {
                 title = data.get("title");
             }
@@ -86,15 +93,17 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
             }
         }
 
-        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         String chatId = data == null ? null : data.get("chatId");
-        if (chatId == null && me != null && data != null && data.get("senderId") != null) {
-            chatId = ChatRepository.getDirectChatId(me.getUid(), data.get("senderId"));
+        String senderId = data == null ? null : data.get("senderId");
+        if (chatId == null && currentUser != null && senderId != null) {
+            chatId = ChatRepository.getDirectChatId(currentUser.getUid(), senderId);
         }
         if (chatId != null && chatId.equals(ChatActivity.activeChatId)) return;
-        if (me != null) {
-            if (ChatMuteManager.isMuted(this, me.getUid(), chatId)) return;
-            if (ChatLockManager.isLocked(this, me.getUid(), chatId)) {
+        if (currentUser != null && chatId != null) {
+            String uid = currentUser.getUid();
+            if (ChatMuteManager.isMuted(this, uid, chatId)) return;
+            if (ChatLockManager.isLocked(this, uid, chatId)) {
                 title = getString(R.string.app_name);
                 body = getString(R.string.notification_locked_message);
             }
@@ -106,15 +115,31 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     }
 
     private void showNotification(String title, String messageBody, Map<String, String> data) {
+        if (!getSharedPreferences("chatly_prefs", MODE_PRIVATE)
+                .getBoolean("notifications_enabled", true)) return;
+
         Intent intent;
-        String senderId = data != null ? data.get("senderId") : null;
+        String type = data != null ? data.get("type") : null;
         String chatId = data != null ? data.get("chatId") : null;
-        if (ChatRepository.isGroupChatId(chatId)) {
+        String chatType = data != null ? data.get("chatType") : null;
+        String senderId = data != null ? data.get("senderId") : null;
+
+        if ("CALL_VOICE".equals(type) || "CALL_VIDEO".equals(type)) {
+            boolean isVideo = "CALL_VIDEO".equals(type);
+            intent = new Intent(this, isVideo ? IncomingVideoCallActivity.class : IncomingCallActivity.class);
+            intent.putExtra("call_room_id", data.get("callRoomId"));
+            intent.putExtra("caller_id", data.get("callerId"));
+            intent.putExtra("caller_name", data.get("callerName"));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        } else if ("GROUP".equals(chatType) || (chatId != null && chatId.startsWith("group_"))) {
             intent = new Intent(this, ChatActivity.class);
             intent.putExtra(ChatActivity.EXTRA_CHAT_ID, chatId);
+            intent.putExtra(ChatActivity.EXTRA_IS_GROUP, true);
+            intent.putExtra(ChatActivity.EXTRA_GROUP_NAME, data.get("groupName"));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         } else if (senderId != null) {
             intent = new Intent(this, ChatActivity.class);
+            if (chatId != null) intent.putExtra(ChatActivity.EXTRA_CHAT_ID, chatId);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, senderId);
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, data.get("senderName"));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

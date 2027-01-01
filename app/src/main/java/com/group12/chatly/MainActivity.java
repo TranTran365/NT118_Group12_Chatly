@@ -1,6 +1,7 @@
 package com.group12.chatly;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
@@ -19,7 +20,12 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.CallRepository;
+import com.group12.chatly.ui.call.IncomingCallActivity;
+import com.group12.chatly.ui.call.IncomingVideoCallActivity;
 import com.group12.chatly.ui.chats.ChatsFragment;
 import com.group12.chatly.ui.contacts.ContactsFragment;
 import com.group12.chatly.ui.profile.ProfileFragment;
@@ -31,6 +37,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String TAG_PROFILE = "tab_profile";
 
     private Fragment chats, contacts, profile, active;
+    private ListenerRegistration incomingCallListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,6 +99,41 @@ public class MainActivity extends AppCompatActivity {
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this,
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        String uid = AuthRepository.getInstance().getCurrentUserId();
+        if (uid != null && incomingCallListener == null) {
+            incomingCallListener = CallRepository.getInstance().listenIncomingCalls(uid,
+                    new AuthCallback<CallRepository.IncomingCallInvitation>() {
+                        @Override
+                        public void onSuccess(CallRepository.IncomingCallInvitation invite) {
+                            if (isFinishing() || isDestroyed()) return;
+                            boolean isVideo = CallRepository.CALL_TYPE_VIDEO.equals(invite.callType);
+                            Intent callIntent = new Intent(MainActivity.this,
+                                    isVideo ? IncomingVideoCallActivity.class : IncomingCallActivity.class);
+                            callIntent.putExtra("call_room_id", invite.callRoomId);
+                            callIntent.putExtra("caller_id", invite.callerId);
+                            callIntent.putExtra("caller_name", invite.callerName);
+                            startActivity(callIntent);
+                        }
+
+                        @Override
+                        public void onFailure(String errorMessage) {
+                        }
+                    });
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (incomingCallListener != null) {
+            incomingCallListener.remove();
+            incomingCallListener = null;
         }
     }
 

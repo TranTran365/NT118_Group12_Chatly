@@ -3,6 +3,7 @@ package com.group12.chatly.data.repository;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.google.firebase.storage.FirebaseStorage;
 import com.google.firebase.storage.StorageReference;
@@ -44,6 +45,14 @@ public class StorageRepository {
      */
     public void uploadAvatar(@NonNull String userId, @NonNull Uri fileUri, @NonNull StorageCallback<String> callback) {
         String path = "users/" + userId + "/avatar.jpg";
+        uploadFile(path, fileUri, callback);
+    }
+
+    /**
+     * Uploads group chat avatar to /chats/{chatId}/avatar/group_avatar.jpg.
+     */
+    public void uploadGroupAvatar(@NonNull String chatId, @NonNull Uri fileUri, @NonNull StorageCallback<String> callback) {
+        String path = "chats/" + chatId + "/avatar/group_avatar.jpg";
         uploadFile(path, fileUri, callback);
     }
 
@@ -114,6 +123,60 @@ public class StorageRepository {
 
     public FirebaseStorage getFirebaseStorage() {
         return firebaseStorage;
+    }
+
+    /**
+     * Deletes user avatar from /users/{userId}/avatar.jpg (succeeds if already absent).
+     */
+    public void deleteAvatar(@NonNull String userId, @Nullable AuthCallback<Void> callback) {
+        String path = "users/" + userId + "/avatar.jpg";
+        firebaseStorage.getReference().child(path).delete()
+                .addOnSuccessListener(unused -> {
+                    if (callback != null) callback.onSuccess(null);
+                })
+                .addOnFailureListener(e -> {
+                    if (callback == null) return;
+                    if (isObjectNotFound(e)) {
+                        callback.onSuccess(null);
+                    } else {
+                        callback.onFailure(e != null && e.getMessage() != null ? e.getMessage() : "Failed to delete avatar.");
+                    }
+                });
+    }
+
+    /**
+     * Attempts to delete a Storage object given its download URL.
+     */
+    public void deleteFileByUrl(@Nullable String downloadUrl, @Nullable AuthCallback<Void> callback) {
+        if (downloadUrl == null || downloadUrl.trim().isEmpty()) {
+            if (callback != null) callback.onSuccess(null);
+            return;
+        }
+        try {
+            StorageReference ref = firebaseStorage.getReferenceFromUrl(downloadUrl);
+            ref.delete()
+                    .addOnSuccessListener(unused -> {
+                        if (callback != null) callback.onSuccess(null);
+                    })
+                    .addOnFailureListener(e -> {
+                        if (callback == null) return;
+                        if (isObjectNotFound(e)) {
+                            callback.onSuccess(null);
+                        } else {
+                            callback.onFailure(e != null && e.getMessage() != null ? e.getMessage() : "Failed to delete file.");
+                        }
+                    });
+        } catch (IllegalArgumentException e) {
+            if (callback != null) callback.onFailure("Invalid storage URL.");
+        }
+    }
+
+    private static boolean isObjectNotFound(@Nullable Exception e) {
+        if (e instanceof com.google.firebase.storage.StorageException) {
+            int code = ((com.google.firebase.storage.StorageException) e).getErrorCode();
+            return code == com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND;
+        }
+        return false;
     }
 }
 
