@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Chatly</string>
-    <string name="fcm_default_notification_channel_id" translatable="false">chatly_messages_channel</string>
     <string name="label_name">Name</string>
     <string name="label_email">Email Address</string>
     <string name="label_password">Password</string>
@@ -11,6 +10,8 @@
 
     <!-- Google Maps API Key -->
     <string name="google_maps_key" translatable="false">YOUR_GOOGLE_MAPS_API_KEY</string>
+    <!-- FCM Notification Channel -->
+    <string name="fcm_default_notification_channel_id" translatable="false">chatly_notifications</string>
 
     <!-- Member 3: Multimedia & Call Strings -->
     <string name="media_viewer_title">Media Viewer</string>
@@ -34,5 +35,7 @@
     <string name="current_location_marker">Current Location</string>
     <string name="default_coordinates">Lat: 0.0, Lng: 0.0</string>
     <string name="gps_disabled_prompt">GPS is disabled. Please enable location services in settings.</string>
+
+    <string name="add_friend_request_sent">Request sent</string>
 
 </resources>

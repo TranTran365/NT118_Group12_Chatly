@@ -1,5 +1,6 @@
 *.iml
 .gradle
+.gradle-merge/
 /.gradle-user/
 /local.properties
 /.idea/caches
@@ -46,3 +47,7 @@ desktop.ini
 *~
 
 .vscode/
+
+.agents/
+skills-lock.json
+*.patch

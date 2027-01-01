@@ -45,6 +45,26 @@ public class ChatlyApplication extends Application {
         } catch (Exception e) {
             Log.w(TAG, "Cache cleanup error on startup: " + e.getMessage());
         }
+
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            private int started;
+
+            @Override public void onActivityStarted(android.app.Activity a) {
+                if (started++ == 0) setOnline(true);
+            }
+            @Override public void onActivityStopped(android.app.Activity a) {
+                if (--started == 0 && !a.isChangingConfigurations()) setOnline(false);
+            }
+            @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { }
+            @Override public void onActivityResumed(android.app.Activity a) { }
+            @Override public void onActivityPaused(android.app.Activity a) { }
+            @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }
+            @Override public void onActivityDestroyed(android.app.Activity a) { }
+
+            private void setOnline(boolean online) {
+                com.group12.chatly.data.repository.AuthRepository.getInstance().updateOnlineStatus(online);
+            }
+        });
     }
 
     private void createNotificationChannel() {

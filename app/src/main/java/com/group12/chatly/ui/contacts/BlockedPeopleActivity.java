@@ -2,7 +2,6 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -11,14 +10,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Friendship;
 import com.group12.chatly.data.model.User;
-import com.group12.chatly.viewmodel.AuthState;
-import com.group12.chatly.viewmodel.ContactViewModel;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.ContactRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +26,6 @@ import java.util.List;
 public class BlockedPeopleActivity extends AppCompatActivity
         implements UnblockFriendDialogFragment.Listener {
 
-    private ContactViewModel contactViewModel;
     private TextView tvSubtitle, tvFooter;
     private RecyclerView rvBlocked;
     private View layoutEmpty;
@@ -38,8 +37,6 @@ public class BlockedPeopleActivity extends AppCompatActivity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_blocked_people);
-
-        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
 
         tvSubtitle = findViewById(R.id.tvBlockedSubtitle);
         tvFooter = findViewById(R.id.tvBlockedFooter);
@@ -68,55 +65,49 @@ public class BlockedPeopleActivity extends AppCompatActivity
         rvBlocked.setAdapter(adapter);
 
         setupInsets();
-        observeViewModel();
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        contactViewModel.startListeningToBlockedUsers();
+    protected void onResume() {
+        super.onResume();
+        load(); // quay về từ profile (vừa unblock) thì tải lại
     }
 
-    @Override
-    protected void onStop() {
-        super.onStop();
-        contactViewModel.stopBlockedListener();
-    }
-
-    private void observeViewModel() {
-        contactViewModel.getBlockedUsersState().observe(this, state -> {
-            if (state == null) return;
-            if (state.getStatus() == AuthState.Status.SUCCESS) {
-                items.clear();
-                List<User> blockedUsers = state.getData();
-                if (blockedUsers != null) {
-                    for (User user : blockedUsers) {
-                        if (user == null || TextUtils.isEmpty(user.getUserId())) continue;
-                        String name = !TextUtils.isEmpty(user.getDisplayName())
-                                ? user.getDisplayName()
-                                : getString(R.string.chats_unknown_user);
-                        items.add(new FriendRequestsAdapter.Item(user.getUserId(), "", name));
+    private void load() {
+        String me = AuthRepository.getInstance().getCurrentUserId();
+        if (me == null) return;
+        ContactRepository repo = ContactRepository.getInstance();
+        repo.getBlocked(me, new AuthCallback<List<Friendship>>() {
+            @Override
+            public void onSuccess(List<Friendship> list) {
+                List<String> ids = new ArrayList<>();
+                for (Friendship f : list) ids.add(f.getReceiverId());
+                repo.getUsersByIds(ids, new AuthCallback<List<User>>() {
+                    @Override
+                    public void onSuccess(List<User> users) {
+                        items.clear();
+                        for (User u : users) {
+                            String name = u.getDisplayName() == null ? "?" : u.getDisplayName();
+                            items.add(new FriendRequestsAdapter.Item(name, u.getUserId(),
+                                    ContactRepository.getCompositeFriendshipId(me, u.getUserId())));
+                        }
+                        adapter.notifyDataSetChanged();
+                        bindState();
                     }
-                }
-                adapter.notifyDataSetChanged();
-                bindState();
-            } else if (state.getStatus() == AuthState.Status.ERROR) {
-                bindState();
-                if (!TextUtils.isEmpty(state.getErrorMessage())) {
-                    Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
 
-        contactViewModel.getActionState().observe(this, state -> {
-            if (state == null) return;
-            if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
-                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
-                contactViewModel.resetActionState();
-            } else if (state.getStatus() == AuthState.Status.SUCCESS) {
-                contactViewModel.resetActionState();
+                    @Override
+                    public void onFailure(String errorMessage) { toast(errorMessage); }
+                });
             }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
         });
+        bindState();
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     /** Cập nhật câu phụ, danh sách, footer và khối rỗng theo số người bị chặn. */
@@ -136,11 +127,16 @@ public class BlockedPeopleActivity extends AppCompatActivity
 
     @Override
     public void onUnblockConfirmed() {
-        if (pendingUnblock != null && !TextUtils.isEmpty(pendingUnblock.uid)) {
-            String targetUid = pendingUnblock.uid;
-            pendingUnblock = null;
-            contactViewModel.unblockUser(targetUid);
-        }
+        String me = AuthRepository.getInstance().getCurrentUserId();
+        if (me == null || pendingUnblock == null) return;
+        ContactRepository.getInstance().unblockUser(me, pendingUnblock.uid, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) { load(); }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        });
+        pendingUnblock = null;
     }
 
     private void setupInsets() {

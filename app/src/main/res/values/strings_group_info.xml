@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_cd_more">more options</string>
+    <string name="group_info_action_call">call</string>
+    <string name="group_info_action_video">video</string>
+    <string name="group_info_action_media">media</string>
+    <string name="group_info_action_add">add</string>
+    <string name="group_info_section_members">THE INNER CIRCLE</string>
+    <string name="group_info_admin_badge">ADMIN</string>
+    <string name="group_info_you_created">you · created this group</string>
+    <string name="group_info_you">you</string>
+    <string name="group_info_online">online</string>
+    <string name="group_info_last_seen">last seen %1$s</string>
+    <string name="group_info_notifications">Notifications</string>
+    <string name="group_info_lock">Lock this group</string>
+    <string name="group_info_leave">leave group</string>
+    <string name="group_info_leave_title">leave this group?</string>
+    <string name="group_info_leave_message">you won\'t get messages from %1$s anymore.</string>
+    <string name="group_info_leave_confirm">leave</string>
+    <string name="group_info_cancel">stay</string>
+    <string name="group_info_coming_soon">coming soon</string>
+    <plurals name="group_info_subtitle_people">
+        <item quantity="one">%d person. one very good habit.</item>
+        <item quantity="other">%d people. one very good habit.</item>
+    </plurals>
+    <plurals name="group_info_member_count">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+</resources>

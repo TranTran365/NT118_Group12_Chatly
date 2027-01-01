@@ -712,4 +712,48 @@ public class AuthRepository {
                     }
                 });
     }
+
+    /**
+     * Checks whether the current user signed in via password provider.
+     */
+    public boolean hasPasswordProvider() {
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null) return false;
+        for (com.google.firebase.auth.UserInfo profile : user.getProviderData()) {
+            if (com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID.equals(profile.getProviderId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Re-authenticates the current user with their current password and updates it to newPassword.
+     */
+    public void changePassword(@NonNull String currentPassword,
+                               @NonNull String newPassword,
+                               @NonNull AuthCallback<Void> callback) {
+        FirebaseUser user = firebaseAuth.getCurrentUser();
+        if (user == null || user.getEmail() == null) {
+            callback.onFailure("No user is currently authenticated.");
+            return;
+        }
+
+        AuthCredential credential = com.google.firebase.auth.EmailAuthProvider
+                .getCredential(user.getEmail(), currentPassword);
+
+        user.reauthenticate(credential)
+                .addOnSuccessListener(aVoid -> user.updatePassword(newPassword)
+                        .addOnSuccessListener(unused -> callback.onSuccess(null))
+                        .addOnFailureListener(e -> callback.onFailure(
+                                e != null && e.getMessage() != null ? e.getMessage() : "Failed to update password.")))
+                .addOnFailureListener(e -> {
+                    if (e instanceof com.google.firebase.auth.FirebaseAuthInvalidCredentialsException) {
+                        callback.onFailure("Current password is incorrect");
+                    } else {
+                        String msg = e != null ? e.getMessage() : null;
+                        callback.onFailure(msg != null && !msg.isEmpty() ? msg : "Failed to authenticate.");
+                    }
+                });
+    }
 }

@@ -101,6 +101,23 @@
                 android:textColor="@color/surface_deep"
                 android:textSize="14sp" />
 
+            <TextView
+                android:id="@+id/btnAddFriendQr"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_qr_entry"
+                android:clickable="true"
+                android:drawableStart="@drawable/ic_qr"
+                android:drawablePadding="12dp"
+                android:focusable="true"
+                android:fontFamily="@font/nunito_extrabold"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="20dp"
+                android:text="Scan or share your QR"
+                android:textColor="@color/white"
+                android:textSize="15sp" />
+
             <!-- Hai tab email / phone -->
             <LinearLayout
                 android:layout_width="wrap_content"

@@ -2,8 +2,8 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
-import android.text.Editable;
 import android.text.TextUtils;
+import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
@@ -11,31 +11,26 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
-import com.group12.chatly.viewmodel.AuthState;
-import com.group12.chatly.viewmodel.ContactViewModel;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.ChatRepository;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public class ContactsSelectActivity extends AppCompatActivity {
 
-    private ContactViewModel contactViewModel;
     private final List<ContactsSelectAdapter.Item> all = new ArrayList<>();
     /** Thứ tự chọn (chip hiện theo thứ tự này). */
     private final List<ContactsSelectAdapter.Item> selectedOrder = new ArrayList<>();
@@ -46,19 +41,10 @@ public class ContactsSelectActivity extends AppCompatActivity {
     private View btnNext, scrollChips;
     private LinearLayout layoutChips;
 
-    private final ActivityResultLauncher<Intent> createGroupLauncher = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (result.getResultCode() == RESULT_OK) {
-                    finish();
-                }
-            });
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_contacts_select);
-
-        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
 
         etSearch = findViewById(R.id.etSelectSearch);
         tvCount = findViewById(R.id.tvSelectCount);
@@ -90,67 +76,40 @@ public class ContactsSelectActivity extends AppCompatActivity {
             Intent i = new Intent(this, CreateGroupActivity.class);
             i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_NAMES, names);
             i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_IDS, ids);
-            createGroupLauncher.launch(i);
+            startActivity(i);
         });
 
         setupInsets();
-        observeFriends();
-        refreshSelection();
+        loadContacts();
     }
 
-    @Override
-    protected void onStart() {
-        super.onStart();
-        contactViewModel.startListeningToFriends();
-    }
+    /** Tải người dùng thật (giống NewChatActivity), bỏ chính mình. */
+    private void loadContacts() {
+        final String myUid = AuthRepository.getInstance().getCurrentUserId();
+        ChatRepository.getInstance().getAllUsers(new AuthCallback<List<User>>() {
+            @Override
+            public void onSuccess(List<User> users) {
+                all.clear();
+                for (User u : users) {
+                    String uid = u.getUserId();
+                    if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
 
-    @Override
-    protected void onStop() {
-        super.onStop();
-        contactViewModel.stopListening();
-    }
+                    String name = TextUtils.isEmpty(u.getDisplayName())
+                            ? getString(R.string.chats_unknown_user) : u.getDisplayName();
+                    String status = getString(u.isOnline()
+                            ? R.string.chat_status_online : R.string.contacts_select_offline);
+                    all.add(new ContactsSelectAdapter.Item(uid, name, status, u.isOnline()));
+                }
+                Collections.sort(all, (x, y) -> x.name.compareToIgnoreCase(y.name));
+                applyFilter();
+                refreshSelection();
+            }
 
-    private void observeFriends() {
-        contactViewModel.getFriendsListState().observe(this, state -> {
-            if (state == null) return;
-            if (state.getStatus() == AuthState.Status.SUCCESS) {
-                bindFriends(state.getData() != null ? state.getData() : Collections.emptyList());
-            } else if (state.getStatus() == AuthState.Status.ERROR && !TextUtils.isEmpty(state.getErrorMessage())) {
-                Toast.makeText(this, state.getErrorMessage(), Toast.LENGTH_SHORT).show();
+            @Override
+            public void onFailure(String errorMessage) {
+                Toast.makeText(ContactsSelectActivity.this, errorMessage, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    private void bindFriends(List<User> users) {
-        Set<String> selectedIds = new HashSet<>();
-        for (ContactsSelectAdapter.Item it : selectedOrder) {
-            selectedIds.add(it.uid);
-        }
-
-        all.clear();
-        List<ContactsSelectAdapter.Item> updatedSelected = new ArrayList<>();
-        for (User user : users) {
-            if (user == null || TextUtils.isEmpty(user.getUserId())) continue;
-            String name = !TextUtils.isEmpty(user.getDisplayName())
-                    ? user.getDisplayName()
-                    : getString(R.string.chats_unknown_user);
-            String status = user.isOnline()
-                    ? getString(R.string.contacts_status_online)
-                    : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
-            ContactsSelectAdapter.Item item = new ContactsSelectAdapter.Item(
-                    user.getUserId(), name, status, user.isOnline());
-            if (selectedIds.contains(user.getUserId())) {
-                item.selected = true;
-                updatedSelected.add(item);
-            }
-            all.add(item);
-        }
-        Collections.sort(all, (a, b) -> a.name.compareToIgnoreCase(b.name));
-
-        selectedOrder.clear();
-        selectedOrder.addAll(updatedSelected);
-        applyFilter();
-        refreshSelection();
     }
 
     private void toggle(ContactsSelectAdapter.Item item) {

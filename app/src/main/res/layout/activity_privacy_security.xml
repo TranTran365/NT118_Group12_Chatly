@@ -233,6 +233,42 @@
                             app:srcCompat="@drawable/ic_prof_chevron"
                             app:tint="@color/register_icon_muted" />
                     </LinearLayout>
+
+                    <View
+                        style="@style/Widget.Chatly.Profile.Divider"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp" />
+
+                    <LinearLayout
+                        android:id="@+id/row_change_password"
+                        style="@style/Widget.Chatly.Profile.Row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_reg_lock"
+                            app:tint="@color/register_blue" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:text="Change password"
+                            android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
+
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:importantForAccessibility="no"
+                            app:srcCompat="@drawable/ic_prof_chevron"
+                            app:tint="@color/register_icon_muted" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -285,6 +321,7 @@
                                 android:textAppearance="@style/TextAppearance.Chatly.Register.FieldLabel" />
 
                             <TextView
+                                android:id="@+id/tv_locked_chats_desc"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/privacy_locked_chats_desc"

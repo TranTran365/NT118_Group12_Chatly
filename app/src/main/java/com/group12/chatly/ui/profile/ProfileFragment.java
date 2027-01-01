@@ -92,6 +92,12 @@ public class ProfileFragment extends Fragment {
         profileViewModel.loadUserProfile();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (profileViewModel != null) profileViewModel.loadUserProfile();
+    }
+
     private void setupInsets(View root) {
         View header = root.findViewById(R.id.header_profile);
         final int basePaddingTop = header.getPaddingTop();
@@ -184,10 +190,12 @@ public class ProfileFragment extends Fragment {
 
     private AuthCallback<Void> preferenceCallback(SwitchCompat target, boolean previous,
                                                    String key, SharedPreferences prefs) {
-        return new AuthCallback<Void>() {
+        return new AuthCallback<>() {
             @Override public void onSuccess(Void result) { }
 
-            @Override public void onFailure(String errorMessage) {
+            @Override
+            @SuppressWarnings("IfCanBeSwitch")
+            public void onFailure(String errorMessage) {
                 if (getContext() == null) return;
                 prefs.edit().putBoolean(key, previous).apply();
                 updatingPreferences = true;
@@ -228,7 +236,7 @@ public class ProfileFragment extends Fragment {
                 Toast.makeText(requireContext(), R.string.register_error_email, Toast.LENGTH_SHORT).show();
                 return;
             }
-            profileViewModel.requestEmailUpdate(newEmail, new AuthCallback<Void>() {
+            profileViewModel.requestEmailUpdate(newEmail, new AuthCallback<>() {
                 @Override
                 public void onSuccess(Void result) {
                     if (getContext() != null) {
@@ -256,7 +264,7 @@ public class ProfileFragment extends Fragment {
                 Toast.makeText(requireContext(), R.string.edit_error_phone, Toast.LENGTH_SHORT).show();
                 return;
             }
-            profileViewModel.updatePhoneNumber(newPhone, new AuthCallback<Void>() {
+            profileViewModel.updatePhoneNumber(newPhone, new AuthCallback<>() {
                 @Override
                 public void onSuccess(Void result) {
                     if (getContext() != null) {
@@ -296,13 +304,7 @@ public class ProfileFragment extends Fragment {
                 .show();
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (profileViewModel != null) {
-            profileViewModel.loadUserProfile();
-        }
-    }
+
 
     private void showChangePhotoSheet() {
         if (avatarController != null && getContext() != null) {

@@ -108,6 +108,13 @@
                     android:textSize="40sp"
                     tools:text="MA" />
 
+                <ImageView
+                    android:id="@+id/ivFriendAvatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:visibility="gone" />
+
                 <View
                     android:id="@+id/vFriendOnlineDot"
                     android:layout_width="14dp"
@@ -232,6 +239,82 @@
                 android:textColor="@color/surface_deep"
                 android:textSize="14sp"
                 tools:text="a friend since october 2026" />
+
+            <TextView
+                android:id="@+id/btnFriendMedia"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:text="Media &amp; files"
+                android:textColor="@color/surface_deep"
+                android:textStyle="bold" />
+
+            <!-- Privacy -->
+            <LinearLayout
+                android:id="@+id/cardFriendLock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:background="@drawable/bg_privacy_card"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/Widget.Chatly.GroupSettingRow">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_bell"
+                        app:tint="@color/brand_primary" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/nunito_bold"
+                        android:text="@string/group_info_notifications"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swFriendNotifications"
+                        style="@style/Widget.Chatly.Profile.Switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/contacts_divider" />
+
+                <LinearLayout style="@style/Widget.Chatly.GroupSettingRow">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_lock"
+                        app:tint="@color/brand_primary" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/nunito_bold"
+                        android:text="@string/friend_profile_lock"
+                        android:textColor="@color/surface_deep"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swFriendLock"
+                        style="@style/Widget.Chatly.Profile.Switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
 
             <!-- Block / Remove -->
             <LinearLayout

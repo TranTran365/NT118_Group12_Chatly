@@ -119,6 +119,12 @@ public class ChatsFragment extends Fragment {
         btnLetsYap.setOnClickListener(v -> openNewChat());
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (viewModel != null) viewModel.refresh();
+    }
+
     private void selectFilter(ChatsViewModel.Filter filter) {
         viewModel.setFilter(filter);
         renderFilterTabs(filter);
@@ -140,9 +146,8 @@ public class ChatsFragment extends Fragment {
     /** Bấm một dòng trong danh sách -> mở đúng cuộc trò chuyện đó. */
     private void openChat(ChatItem item) {
         Intent intent = new Intent(requireContext(), ChatActivity.class);
-        intent.putExtra(ChatActivity.EXTRA_CHAT_ID, item.chatId);
-        intent.putExtra(ChatActivity.EXTRA_IS_GROUP, item.isGroup);
         if (item.isGroup) {
+            intent.putExtra(ChatActivity.EXTRA_CHAT_ID, item.chatId);
             intent.putExtra(ChatActivity.EXTRA_GROUP_NAME, item.name);
         } else {
             intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);

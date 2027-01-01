@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat;
 
 import com.group12.chatly.R;
 import com.group12.chatly.utils.PinManager;
+import com.group12.chatly.utils.ChatLockManager;
 
 public class LockPinActivity extends AppCompatActivity {
 
@@ -291,6 +292,7 @@ public class LockPinActivity extends AppCompatActivity {
         Intent intent = new Intent(this, WelcomeActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
+        ChatLockManager.clearAll(this);
     }
 
     // UI helpers

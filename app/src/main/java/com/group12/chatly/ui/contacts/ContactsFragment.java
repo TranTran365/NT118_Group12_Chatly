@@ -72,11 +72,36 @@ public class ContactsFragment extends Fragment
 
     private Contact pendingContact;
 
+    private int pendingRequestCount = 0;
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Contact> onlineContactsList = new ArrayList<>();
 
     public ContactsFragment() {
         super(R.layout.fragment_contacts);
+    }
+
+    private final List<com.google.firebase.firestore.ListenerRegistration> presence = new ArrayList<>();
+
+    private void watchPresence() {
+        for (com.google.firebase.firestore.ListenerRegistration r : presence) r.remove();
+        presence.clear();
+        for (Contact c : allContacts) {
+            presence.add(com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users").document(c.getUserId())
+                    .addSnapshotListener((doc, e) -> {
+                        if (doc == null || getView() == null) return;
+                        boolean on = Boolean.TRUE.equals(doc.getBoolean("isOnline"));
+                        if (on == c.isOnline()) return;
+                        c.setOnline(on);
+                        String bio = doc.getString("bio");
+                        c.setStatusText(on ? "online" : TextUtils.isEmpty(bio) ? "offline" : bio);
+                        onlineContactsList.clear();
+                        for (Contact x : allContacts) if (x.isOnline()) onlineContactsList.add(x);
+                        updateOnlineHeader();
+                        if (onlineAdapter != null) onlineAdapter.setOnlineContacts(onlineContactsList);
+                        filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+                    }));
+        }
     }
 
     @Override
@@ -103,18 +128,9 @@ public class ContactsFragment extends Fragment
         btnAddFriend.setOnClickListener(openAddFriend);
         view.findViewById(R.id.btnEmptyInvite).setOnClickListener(v -> inviteFriends());
 
-        // Banner và tab lời mời kết bạn: lắng nghe realtime từ ContactViewModel
-        View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
-        if (layoutRequestsBanner != null) {
-            layoutRequestsBanner.setVisibility(View.GONE);
-            layoutRequestsBanner.setOnClickListener(v -> openRequests());
-        }
-
-        View tvRequestsBadge = view.findViewById(R.id.tvContactsRequestsBadge);
-        if (tvRequestsBadge != null) tvRequestsBadge.setVisibility(View.GONE);
-
-        View layoutFilterRequests = view.findViewById(R.id.layoutContactsFilterRequests);
-        if (layoutFilterRequests != null) layoutFilterRequests.setVisibility(View.GONE);
+        view.findViewById(R.id.layoutRequestsBanner).setOnClickListener(v -> openRequests());
+        view.findViewById(R.id.layoutRequestsBanner).setVisibility(View.GONE);
+        view.findViewById(R.id.tvContactsRequestsBadge).setVisibility(View.GONE);
 
         setupAdapters();
         setupFilterTabs(view);
@@ -122,65 +138,49 @@ public class ContactsFragment extends Fragment
 
         contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
         observeFriends();
-        observeRequestsBanner(view);
         selectFilter(selectedFilter);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        loadRequestCount();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden) loadRequestCount();
+    }
+
+    private void loadRequestCount() {
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me == null || getView() == null) return;
+        ContactRepository.getInstance().getPendingReceivedRequests(me.getUid(),
+                new AuthCallback<List<com.group12.chatly.data.model.Friendship>>() {
+                    @Override
+                    public void onSuccess(List<com.group12.chatly.data.model.Friendship> list) {
+                        if (getView() == null) return;
+                        pendingRequestCount = list != null ? list.size() : 0;
+                        updateLayoutState();
+                    }
+
+                    @Override
+                    public void onFailure(String error) { }
+                });
     }
 
     @Override
     public void onStart() {
         super.onStart();
-        // Realtime listener của TV1: chỉ lấy bạn bè đã accepted + lời mời pending
+        // Realtime listener của TV1: chỉ lấy bạn bè đã accepted
         contactViewModel.startListeningToFriends();
-        contactViewModel.startListeningToFriendRequests();
     }
 
     @Override
     public void onStop() {
         super.onStop();
         contactViewModel.stopListening();
-        contactViewModel.stopFriendRequestsListeners();
-    }
-
-    private void observeRequestsBanner(@NonNull View root) {
-        View layoutRequestsBanner = root.findViewById(R.id.layoutRequestsBanner);
-        TextView tvRequestsBadge = root.findViewById(R.id.tvContactsRequestsBadge);
-        View layoutFilterRequests = root.findViewById(R.id.layoutContactsFilterRequests);
-        TextView tvRequestsTitle = root.findViewById(R.id.tvRequestsTitle);
-        TextView tvRequestsSubtitle = root.findViewById(R.id.tvRequestsSubtitle);
-
-        contactViewModel.getReceivedRequestDetailsState().observe(getViewLifecycleOwner(), state -> {
-            if (state == null || state.getStatus() != AuthState.Status.SUCCESS) return;
-            List<ContactViewModel.FriendRequestDetail> list = state.getData();
-            int count = list != null ? list.size() : 0;
-            boolean hasRequests = count > 0;
-
-            if (layoutRequestsBanner != null) {
-                layoutRequestsBanner.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
-            }
-            if (tvRequestsBadge != null) {
-                tvRequestsBadge.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
-                tvRequestsBadge.setText(String.valueOf(count));
-            }
-            if (layoutFilterRequests != null) {
-                layoutFilterRequests.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
-            }
-            if (hasRequests && tvRequestsTitle != null) {
-                tvRequestsTitle.setText(getString(R.string.contacts_requests_title, count));
-            }
-            if (hasRequests && tvRequestsSubtitle != null) {
-                StringBuilder namesBuilder = new StringBuilder();
-                int limit = Math.min(list.size(), 3);
-                for (int i = 0; i < limit; i++) {
-                    String name = list.get(i).user.getDisplayName();
-                    if (TextUtils.isEmpty(name)) continue;
-                    String firstName = name.trim().split("\\s+")[0];
-                    if (namesBuilder.length() > 0) namesBuilder.append(", ");
-                    namesBuilder.append(firstName);
-                }
-                tvRequestsSubtitle.setText(getString(R.string.contacts_requests_subtitle,
-                        namesBuilder.length() > 0 ? namesBuilder.toString() : "..."));
-            }
-        });
     }
 
     private void observeFriends() {
@@ -195,16 +195,6 @@ public class ContactsFragment extends Fragment
                 }
             }
             // IDLE / LOADING: giữ nguyên list hiện tại, tránh nháy empty state
-        });
-
-        contactViewModel.getActionState().observe(getViewLifecycleOwner(), state -> {
-            if (state == null) return;
-            if (state.getStatus() == AuthState.Status.ERROR && isAdded() && state.getErrorMessage() != null) {
-                Toast.makeText(requireContext(), state.getErrorMessage(), Toast.LENGTH_SHORT).show();
-                contactViewModel.resetActionState();
-            } else if (state.getStatus() == AuthState.Status.SUCCESS) {
-                contactViewModel.resetActionState();
-            }
         });
     }
 
@@ -350,10 +340,18 @@ public class ContactsFragment extends Fragment
 
     @Override
     public void onBlockConfirmed() {
-        if (pendingContact != null && !TextUtils.isEmpty(pendingContact.getUserId())) {
-            contactViewModel.blockUser(pendingContact.getUserId());
-            pendingContact = null;
-        }
+        FirebaseUser me = FirebaseAuth.getInstance().getCurrentUser();
+        if (me == null || pendingContact == null) return;
+        ContactRepository.getInstance().blockUser(me.getUid(), pendingContact.getUserId(),
+                new AuthCallback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) { } // listener realtime tự bỏ khỏi danh bạ
+
+                    @Override
+                    public void onFailure(String errorMessage) {
+                        if (isAdded()) Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     @Override
@@ -422,7 +420,7 @@ public class ContactsFragment extends Fragment
         Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
 
         allContacts.addAll(rawContacts);
-        setEmptyState(allContacts.isEmpty());
+        updateLayoutState();
 
         updateOnlineHeader();
 
@@ -431,16 +429,52 @@ public class ContactsFragment extends Fragment
         }
 
         filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+
+        watchPresence();
     }
 
-    private void setEmptyState(boolean empty) {
-        int listVisibility = empty ? View.GONE : View.VISIBLE;
-        if (layoutContactsEmpty != null) layoutContactsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
-        if (layoutContactsFilters != null) layoutContactsFilters.setVisibility(listVisibility);
-        if (frameContactsList != null) frameContactsList.setVisibility(listVisibility);
-        if (btnAddFriend != null) btnAddFriend.setVisibility(listVisibility);
+    private void updateLayoutState() {
+        View view = getView();
+        if (view == null) return;
+
+        boolean hasFriends = !allContacts.isEmpty();
+        boolean hasRequests = pendingRequestCount > 0;
+
+        View banner = view.findViewById(R.id.layoutRequestsBanner);
+        if (banner != null) {
+            banner.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+        }
+        TextView badge = view.findViewById(R.id.tvContactsRequestsBadge);
+        if (badge != null) {
+            badge.setVisibility(hasRequests ? View.VISIBLE : View.GONE);
+            badge.setText(String.valueOf(pendingRequestCount));
+        }
+        TextView tvTitle = view.findViewById(R.id.tvRequestsTitle);
+        if (tvTitle != null && hasRequests) {
+            tvTitle.setText(pendingRequestCount == 1 ? "Someone said hey" : getString(R.string.contacts_requests_title, pendingRequestCount));
+        }
+        TextView tvSub = view.findViewById(R.id.tvRequestsSubtitle);
+        if (tvSub != null && hasRequests) {
+            tvSub.setText("Tap to accept or decline");
+        }
+
+        // Filter tabs stay visible so user can always see & tap Requests tab
+        if (layoutContactsFilters != null) {
+            layoutContactsFilters.setVisibility(View.VISIBLE);
+        }
+
+        boolean showListFrame = hasFriends || hasRequests;
+        if (frameContactsList != null) {
+            frameContactsList.setVisibility(showListFrame ? View.VISIBLE : View.GONE);
+        }
+        if (layoutContactsEmpty != null) {
+            layoutContactsEmpty.setVisibility(showListFrame ? View.GONE : View.VISIBLE);
+        }
+        if (btnAddFriend != null) {
+            btnAddFriend.setVisibility(showListFrame ? View.VISIBLE : View.GONE);
+        }
         if (tvContactsTagline != null) {
-            tvContactsTagline.setText(empty ? R.string.contacts_empty_tagline : R.string.contacts_tagline);
+            tvContactsTagline.setText(!hasFriends && !hasRequests ? R.string.contacts_empty_tagline : R.string.contacts_tagline);
         }
     }
 
@@ -492,6 +526,8 @@ public class ContactsFragment extends Fragment
         if (contactsAdapter != null) {
             contactsAdapter.setContacts(filtered);
         }
+
+        highlightAlphabet(filtered);
     }
 
     private static String stripAccents(String s) {
@@ -539,24 +575,24 @@ public class ContactsFragment extends Fragment
         view.setPadding(left, top, right, bottom);
     }
 
-    public void highlightAlphabet(char active) {
+    private void highlightAlphabet(List<Contact> shown) {
         if (tvAlphabetIndex == null) return;
-
         String text = tvAlphabetIndex.getText().toString();
-        int pos = text.indexOf(Character.toUpperCase(active));
-
-        SpannableString spannable = new SpannableString(text);
-        if (pos >= 0) {
-            spannable.setSpan(
-                    new ForegroundColorSpan(ContextCompat.getColor(
-                            tvAlphabetIndex.getContext(), R.color.chatly_blue)),
-                    pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableString s = new SpannableString(text);
+        int blue = ContextCompat.getColor(tvAlphabetIndex.getContext(), R.color.chatly_blue);
+        for (Contact c : shown) {
+            int pos = text.indexOf(c.getGroupLetter());
+            if (pos >= 0) {
+                s.setSpan(new ForegroundColorSpan(blue), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
-        tvAlphabetIndex.setText(spannable);
+        tvAlphabetIndex.setText(s);
     }
 
     @Override
     public void onDestroyView() {
+        for (com.google.firebase.firestore.ListenerRegistration r : presence) r.remove();
+
         super.onDestroyView();
         tvAlphabetIndex = null;
         filterTabs = null;

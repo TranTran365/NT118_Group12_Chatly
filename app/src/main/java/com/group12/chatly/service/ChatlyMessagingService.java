@@ -23,6 +23,9 @@ import com.group12.chatly.R;
 import com.group12.chatly.ui.call.IncomingCallActivity;
 import com.group12.chatly.ui.call.IncomingVideoCallActivity;
 import com.group12.chatly.ui.chat.ChatActivity;
+import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.utils.ChatLockManager;
+import com.group12.chatly.utils.ChatMuteManager;
 
 import java.util.Map;
 
@@ -84,6 +87,22 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
             }
             if (body == null && data.containsKey("body")) {
                 body = data.get("body");
+            }
+        }
+
+        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
+        String chatId = data == null ? null : data.get("chatId");
+        String senderId = data == null ? null : data.get("senderId");
+        if (chatId == null && currentUser != null && senderId != null) {
+            chatId = ChatRepository.getDirectChatId(currentUser.getUid(), senderId);
+        }
+        if (chatId != null && chatId.equals(ChatActivity.activeChatId)) return;
+        if (currentUser != null && chatId != null) {
+            String uid = currentUser.getUid();
+            if (ChatMuteManager.isMuted(this, uid, chatId)) return;
+            if (ChatLockManager.isLocked(this, uid, chatId)) {
+                title = getString(R.string.app_name);
+                body = getString(R.string.notification_locked_message);
             }
         }
 
