@@ -10,8 +10,7 @@ admin.initializeApp();
  * Automatically dispatches FCM Push Notifications to all participants except the sender.
  */
 exports.onChatMessageCreated = onDocumentCreated(
-  { retry: true },
-  "chats/{chatId}/messages/{messageId}",
+    { retry: true, region: "asia-southeast1", document: "chats/{chatId}/messages/{messageId}" },
   async (event) => {
   const db = admin.firestore();
   const deliveryRef = db.collection("notificationDispatches").doc(event.id);
@@ -141,10 +140,12 @@ exports.onChatMessageCreated = onDocumentCreated(
     // Chuẩn bị payload thông báo khớp với ChatlyMessagingService trên Android
     const payload = {
       tokens: tokens,
-      notification: {
-        title: notificationTitle,
-        body: notificationBody
-      },
+        notification: {
+          channelId: "chatly_messages_channel",
+          sound: "default",
+          priority: "high",
+          clickAction: "com.group12.chatly.OPEN_NOTIFICATION"
+        },
       data: {
         chatId: String(chatId),
         chatType: isGroup ? "GROUP" : "DIRECT",
@@ -157,13 +158,7 @@ exports.onChatMessageCreated = onDocumentCreated(
         body: String(notificationBody)
       },
       android: {
-        priority: "high",
-        notification: {
-          channelId: "chatly_messages_channel",
-          sound: "default",
-          priority: "high",
-          clickAction: "com.group12.chatly.OPEN_NOTIFICATION"
-        }
+        priority: "high"
       }
     };
 
@@ -226,8 +221,7 @@ exports.onChatMessageCreated = onDocumentCreated(
  * Sends a high-priority FCM push notification to the receiver when status is RINGING.
  */
 exports.onCallRoomCreated = onDocumentCreated(
-  { retry: true },
-  "call_rooms/{callId}",
+    { retry: true, region: "asia-southeast1", document: "call_rooms/{callId}" },
   async (event) => {
   const deliveryRef = admin.firestore().collection("notificationDispatches").doc(`call_${event.id}`);
   try {
@@ -302,12 +296,7 @@ exports.onCallRoomCreated = onDocumentCreated(
           body
         },
         android: {
-          priority: "high",
-          notification: {
-            channelId: "chatly_messages_channel",
-            sound: "default",
-            priority: "high"
-          }
+          priority: "high"
         }
       });
       successCount += response.successCount;

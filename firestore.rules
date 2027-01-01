@@ -139,7 +139,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.callerId == me();
       allow update: if signedIn()
           && (resource.data.callerId == me() || resource.data.receiverId == me())
-          && changed().hasOnly(['callStatus', 'updatedAt']);
+          && changed().hasOnly(['callStatus', 'updatedAt', 'durationSeconds', 'endedAt']);
       allow delete: if false;
     }
   }

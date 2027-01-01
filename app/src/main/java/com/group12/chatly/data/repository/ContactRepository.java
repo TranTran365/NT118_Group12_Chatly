@@ -15,6 +15,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.firestore.QuerySnapshot;
 
 /**
  * Repository managing contacts, user search, and friendship requests.
@@ -520,6 +523,8 @@ public class ContactRepository {
                     if (snapshot.exists()) {
                         // Keep the original creation time and pair IDs immutable.
                         friendshipRef.update("status", Friendship.STATUS_BLOCKED,
+                                        "requesterId", currentUserId,
+                                        "receiverId", targetUserId,
                                         "blockedBy", currentUserId,
                                         "updatedAt", Timestamp.now())
                                 .addOnSuccessListener(unused -> callback.onSuccess(null))
@@ -579,7 +584,7 @@ public class ContactRepository {
     public ListenerRegistration listenBlockedUsers(@NonNull String currentUserId,
                                                    @NonNull AuthCallback<List<User>> callback) {
         return firestore.collection(COLLECTION_FRIENDSHIPS)
-                .whereEqualTo("blockedBy", currentUserId)
+                .whereEqualTo("requesterId", currentUserId)
                 .addSnapshotListener((value, error) -> {
                     if (error != null) {
                         callback.onFailure(error.getMessage());
@@ -612,7 +617,7 @@ public class ContactRepository {
      */
     public void getBlocked(@NonNull String currentUserId, @NonNull AuthCallback<List<Friendship>> callback) {
         firestore.collection(COLLECTION_FRIENDSHIPS)
-                .whereEqualTo("blockedBy", currentUserId)
+                .whereEqualTo("requesterId", currentUserId)
                 .whereEqualTo("status", Friendship.STATUS_BLOCKED)
                 .get()
                 .addOnSuccessListener(snapshot -> {
@@ -634,26 +639,27 @@ public class ContactRepository {
      * Fetches all friend user IDs (accepted friendships where current user is requester or receiver).
      */
     public void getFriendIds(@NonNull String currentUserId, @NonNull AuthCallback<List<String>> callback) {
-        firestore.collection(COLLECTION_FRIENDSHIPS)
-                .whereEqualTo("status", Friendship.STATUS_ACCEPTED)
-                .get()
-                .addOnSuccessListener(snapshot -> {
-                    List<String> friendIds = new ArrayList<>();
-                    if (snapshot != null) {
+        Task<QuerySnapshot> sent = firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("requesterId", currentUserId)
+                .whereEqualTo("status", Friendship.STATUS_ACCEPTED).get();
+        Task<QuerySnapshot> received = firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("receiverId", currentUserId)
+                .whereEqualTo("status", Friendship.STATUS_ACCEPTED).get();
+
+        Tasks.<QuerySnapshot>whenAllSuccess(sent, received)
+                .addOnSuccessListener(snapshots -> {
+                    List<String> ids = new ArrayList<>();
+                    for (QuerySnapshot snapshot : snapshots) {
                         for (DocumentSnapshot doc : snapshot.getDocuments()) {
                             Friendship f = doc.toObject(Friendship.class);
-                            if (f != null) {
-                                if (currentUserId.equals(f.getRequesterId())) {
-                                    if (f.getReceiverId() != null) friendIds.add(f.getReceiverId());
-                                } else if (currentUserId.equals(f.getReceiverId())) {
-                                    if (f.getRequesterId() != null) friendIds.add(f.getRequesterId());
-                                }
-                            }
+                            if (f == null) continue;
+                            ids.add(currentUserId.equals(f.getRequesterId())
+                                    ? f.getReceiverId() : f.getRequesterId());
                         }
                     }
-                    callback.onSuccess(friendIds);
+                    callback.onSuccess(ids);
                 })
-                .addOnFailureListener(e -> callback.onFailure(e != null ? e.getMessage() : "Failed to load friend IDs."));
+                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 }
 
