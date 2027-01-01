@@ -140,12 +140,6 @@ exports.onChatMessageCreated = onDocumentCreated(
     // Chuẩn bị payload thông báo khớp với ChatlyMessagingService trên Android
     const payload = {
       tokens: tokens,
-        notification: {
-          channelId: "chatly_messages_channel",
-          sound: "default",
-          priority: "high",
-          clickAction: "com.group12.chatly.OPEN_NOTIFICATION"
-        },
       data: {
         chatId: String(chatId),
         chatType: isGroup ? "GROUP" : "DIRECT",
