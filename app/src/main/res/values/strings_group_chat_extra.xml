@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_typing_one">%1$s is typing…</string>
+    <string name="group_typing_two">%1$s and %2$s are typing…</string>
+    <string name="group_typing_many">%1$s and %2$d others are typing…</string>
+</resources>

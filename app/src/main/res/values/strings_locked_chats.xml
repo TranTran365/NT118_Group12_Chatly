@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="locked_chats_tagline">CHAT PRIVACY</string>
+    <string name="locked_chats_title">Locked chats</string>
+    <string name="locked_chats_subtitle">These chats ask for your PIN or fingerprint before they open.</string>
+    <string name="locked_chats_subtitle_empty">Nothing is locked yet.</string>
+    <string name="locked_chats_empty_title">No locked chats</string>
+    <string name="locked_chats_empty_body">Open a group\'s info and turn on Lock this group to keep it here.</string>
+    <string name="locked_chats_unlock">Unlock</string>
+    <string name="locked_chats_unlocked">Chat unlocked</string>
+    <string name="locked_chats_kind_direct">Direct chat</string>
+    <plurals name="locked_chats_kind_group">
+        <item quantity="one">Group · %d member</item>
+        <item quantity="other">Group · %d members</item>
+    </plurals>
+    <plurals name="locked_chats_footer">
+        <item quantity="one">%d locked chat</item>
+        <item quantity="other">%d locked chats</item>
+    </plurals>
+</resources>

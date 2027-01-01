@@ -2,12 +2,14 @@ package com.group12.chatly.ui.contacts;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
@@ -17,6 +19,10 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.ChatRepository;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,9 +30,6 @@ import java.util.List;
 import java.util.Locale;
 
 public class ContactsSelectActivity extends AppCompatActivity {
-
-    // true = mở sẵn 2 người đã chọn như frame Figma; false = bắt đầu trống (đúng luồng thật)
-    private static final boolean PREVIEW_PRESELECT = false;
 
     private final List<ContactsSelectAdapter.Item> all = new ArrayList<>();
     /** Thứ tự chọn (chip hiện theo thứ tự này). */
@@ -65,31 +68,48 @@ public class ContactsSelectActivity extends AppCompatActivity {
 
         btnNext.setOnClickListener(v -> {
             ArrayList<String> names = new ArrayList<>();
-            for (ContactsSelectAdapter.Item it : selectedOrder) names.add(it.name);
+            ArrayList<String> ids = new ArrayList<>();
+            for (ContactsSelectAdapter.Item it : selectedOrder) {
+                names.add(it.name);
+                ids.add(it.uid);
+            }
             Intent i = new Intent(this, CreateGroupActivity.class);
             i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_NAMES, names);
+            i.putStringArrayListExtra(CreateGroupActivity.EXTRA_MEMBER_IDS, ids);
             startActivity(i);
         });
 
         setupInsets();
-        showPreview();
+        loadContacts();
     }
 
-    /** Dữ liệu mẫu để so với Figma. Thay bằng danh sách bạn bè thật ở bước logic. */
-    private void showPreview() {
-        all.clear();
-        all.add(new ContactsSelectAdapter.Item("Linh Trần", "online", true));
-        all.add(new ContactsSelectAdapter.Item("Minh Anh", "online · ready to yap", true));
-        all.add(new ContactsSelectAdapter.Item("Tuấn Nguyễn", "last seen 12 minutes ago", false));
-        Collections.sort(all, (a, b) -> a.name.compareToIgnoreCase(b.name));
+    /** Tải người dùng thật (giống NewChatActivity), bỏ chính mình. */
+    private void loadContacts() {
+        final String myUid = AuthRepository.getInstance().getCurrentUserId();
+        ChatRepository.getInstance().getAllUsers(new AuthCallback<List<User>>() {
+            @Override
+            public void onSuccess(List<User> users) {
+                all.clear();
+                for (User u : users) {
+                    String uid = u.getUserId();
+                    if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
 
-        if (PREVIEW_PRESELECT) {
-            toggle(all.get(1));
-            toggle(all.get(0));
-        } else {
-            applyFilter();
-            refreshSelection();
-        }
+                    String name = TextUtils.isEmpty(u.getDisplayName())
+                            ? getString(R.string.chats_unknown_user) : u.getDisplayName();
+                    String status = getString(u.isOnline()
+                            ? R.string.chat_status_online : R.string.contacts_select_offline);
+                    all.add(new ContactsSelectAdapter.Item(uid, name, status, u.isOnline()));
+                }
+                Collections.sort(all, (x, y) -> x.name.compareToIgnoreCase(y.name));
+                applyFilter();
+                refreshSelection();
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                Toast.makeText(ContactsSelectActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void toggle(ContactsSelectAdapter.Item item) {

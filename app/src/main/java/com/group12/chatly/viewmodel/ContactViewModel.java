@@ -36,6 +36,29 @@ public class ContactViewModel extends ViewModel {
     private final List<Friendship> cachedRequesterFriendships = new ArrayList<>();
     private final List<Friendship> cachedReceiverFriendships = new ArrayList<>();
 
+    private final MutableLiveData<AuthState<List<Friendship>>> pendingSentState = new MutableLiveData<>(AuthState.idle());
+
+    public LiveData<AuthState<List<Friendship>>> getPendingSentState() {
+        return pendingSentState;
+    }
+
+    public void loadPendingSent() {
+        String currentUid = authRepository.getCurrentUserId();
+        if (currentUid == null) return;
+        pendingSentState.setValue(AuthState.loading());
+        contactRepository.getPendingSentRequests(currentUid, new AuthCallback<List<Friendship>>() {
+            @Override
+            public void onSuccess(List<Friendship> result) {
+                pendingSentState.setValue(AuthState.success(result));
+            }
+
+            @Override
+            public void onFailure(String errorMessage) {
+                pendingSentState.setValue(AuthState.error(errorMessage));
+            }
+        });
+    }
+
     public ContactViewModel() {
         this(ContactRepository.getInstance(), AuthRepository.getInstance());
     }

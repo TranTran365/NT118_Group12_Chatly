@@ -87,6 +87,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         AuthRepository.getInstance().syncCurrentFcmToken();
+        AuthRepository.getInstance().updateOnlineStatus(true);
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this,

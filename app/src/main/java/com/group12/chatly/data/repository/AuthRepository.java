@@ -422,11 +422,37 @@ public class AuthRepository {
         }
     }
 
+    public boolean hasPasswordProvider() {
+        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
+        if (u == null) return false;
+        for (com.google.firebase.auth.UserInfo i : u.getProviderData()) {
+            if ("password".equals(i.getProviderId())) return true;
+        }
+        return false;
+    }
+
+    public void changePassword(@NonNull String current, @NonNull String next,
+                               @NonNull AuthCallback<Void> callback) {
+        com.google.firebase.auth.FirebaseUser u = firebaseAuth.getCurrentUser();
+        if (u == null || u.getEmail() == null) {
+            callback.onFailure("User is not authenticated.");
+            return;
+        }
+        u.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(u.getEmail(), current))
+                .addOnSuccessListener(a -> u.updatePassword(next)
+                        .addOnSuccessListener(b -> callback.onSuccess(null))
+                        .addOnFailureListener(e -> callback.onFailure(e.getMessage())))
+                .addOnFailureListener(e -> callback.onFailure(
+                        e instanceof com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+                                ? "Current password is incorrect" : e.getMessage()));
+    }
+
     /**
      * Signs out the current user.
      */
     public void logout() {
         updateOnlineStatus(false);
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
         firebaseAuth.signOut();
     }
 
@@ -444,11 +470,12 @@ public class AuthRepository {
         }
 
         String uid = firebaseUser.getUid();
-        firestore.collection(COLLECTION_USERS)
-                .document(uid)
-                .update("displayName", fullName,
-                        "bio", bio,
-                        "phoneNumber", phone)
+        java.util.Map<String, Object> data = new java.util.HashMap<>();
+        data.put("displayName", fullName);
+        data.put("bio", bio);
+        data.put("phoneNumber", phone);
+        firestore.collection(COLLECTION_USERS).document(uid)
+                .set(data, com.google.firebase.firestore.SetOptions.merge())
                 .addOnSuccessListener(aVoid -> getCurrentUserProfile(callback))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }

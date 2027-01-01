@@ -17,12 +17,18 @@ import com.group12.chatly.R;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import android.widget.Toast;
+import androidx.lifecycle.ViewModelProvider;
+import com.group12.chatly.data.model.Friendship;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.ContactRepository;
+import com.group12.chatly.viewmodel.ContactViewModel;
+import java.util.HashMap;
+import java.util.Map;
 
 public class FriendRequestsActivity extends AppCompatActivity {
 
-    // TODO: bỏ khi làm logic. true = xem frame rỗng, false = xem frame có 3 lời mời.
-    private static final boolean PREVIEW_EMPTY = true;
-    // TODO: bỏ khi làm logic. true = tab sent không có lời mời nào.
     private static final boolean PREVIEW_SENT_EMPTY = true;
 
     private TextView tvTabReceived, tvTabSent, tvSubtitle, tvSentFooter, tvTagline;
@@ -34,10 +40,14 @@ public class FriendRequestsActivity extends AppCompatActivity {
     private final List<FriendRequestsAdapter.Item> items = new ArrayList<>();
     private final List<FriendRequestsAdapter.Item> sentItems = new ArrayList<>();
 
+    private ContactViewModel vm;
+    private boolean receivedTab = true;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_friend_requests);
+        vm = new ViewModelProvider(this).get(ContactViewModel.class);
 
         tvTagline = findViewById(R.id.tvFriendRequestsTagline);
         tvTabReceived = findViewById(R.id.tvTabReceived);
@@ -57,10 +67,10 @@ public class FriendRequestsActivity extends AppCompatActivity {
         rvReceived.setLayoutManager(new LinearLayoutManager(this));
         adapter = new FriendRequestsAdapter(items, new FriendRequestsAdapter.Listener() {
             @Override public void onAccept(FriendRequestsAdapter.Item item, int position) {
-                // TODO: nối ContactViewModel.acceptFriendRequest(...) ở bước logic
+                if (item.friendshipId != null) vm.acceptFriendRequest(item.friendshipId);
             }
             @Override public void onDecline(FriendRequestsAdapter.Item item, int position) {
-                // TODO: từ chối lời mời ở bước logic
+                if (item.friendshipId != null) vm.removeFriendship(item.friendshipId);
             }
         });
         rvReceived.setAdapter(adapter);
@@ -68,7 +78,7 @@ public class FriendRequestsActivity extends AppCompatActivity {
         RecyclerView rvSent = findViewById(R.id.rvFriendRequestsSent);
         rvSent.setLayoutManager(new LinearLayoutManager(this));
         sentAdapter = new FriendRequestsSentAdapter(sentItems, (item, position) -> {
-            // TODO: nối ContactViewModel.cancelFriendRequest(...) ở bước logic
+            if (item.uid != null) vm.cancelFriendRequest(item.uid);
         });
         rvSent.setAdapter(sentAdapter);
 
@@ -77,32 +87,14 @@ public class FriendRequestsActivity extends AppCompatActivity {
         tvTabSent.setOnClickListener(v -> selectTab(false));
 
         setupInsets();
-        showPreview();
+        observeData();
     }
 
     /** Dữ liệu mẫu để so giao diện với Figma. Thay bằng dữ liệu thật ở bước logic. */
-    private void showPreview() {
-        items.clear();
-        if (!PREVIEW_EMPTY) {
-            items.addAll(Arrays.asList(
-                    new FriendRequestsAdapter.Item("Mai Phạm"),
-                    new FriendRequestsAdapter.Item("Bảo Nguyễn"),
-                    new FriendRequestsAdapter.Item("Hân Lê")));
-        }
-        adapter.notifyDataSetChanged();
 
-        sentItems.clear();
-        if (!PREVIEW_SENT_EMPTY) {
-            sentItems.add(new FriendRequestsAdapter.Item("An Võ"));
-        }
-        sentAdapter.notifyDataSetChanged();
-        tvSentFooter.setText(getResources().getQuantityString(
-                R.plurals.friend_requests_sent_footer, sentItems.size(), sentItems.size()));
-
-        selectTab(!PREVIEW_SENT_EMPTY || !PREVIEW_EMPTY);
-    }
 
     private void selectTab(boolean received) {
+        receivedTab = received;
         boolean receivedEmpty = items.isEmpty();
         boolean sentEmpty = sentItems.isEmpty();
         boolean showReceivedEmpty = received && receivedEmpty;
@@ -154,4 +146,72 @@ public class FriendRequestsActivity extends AppCompatActivity {
         });
         ViewCompat.requestApplyInsets(root);
     }
+
+    private void observeData() {
+        vm.getPendingRequestsState().observe(this, state -> {
+            if (state.isSuccess()) resolve(state.getData(), true, items, adapter);
+            else if (state.isError()) toast(state.getErrorMessage());
+        });
+        vm.getPendingSentState().observe(this, state -> {
+            if (state.isSuccess()) resolve(state.getData(), false, sentItems, sentAdapter);
+            else if (state.isError()) toast(state.getErrorMessage());
+        });
+        vm.getActionState().observe(this, state -> {
+            if (state.isSuccess()) { vm.loadPendingRequests(); vm.loadPendingSent(); }
+            else if (state.isError()) toast(state.getErrorMessage());
+        });
+        selectTab(true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        vm.loadPendingRequests();
+        vm.loadPendingSent();
+    }
+
+    /** Friendship -> Item (lấy tên người kia từ users). */
+    private void resolve(List<Friendship> list, boolean received,
+                         List<FriendRequestsAdapter.Item> target, RecyclerView.Adapter<?> ad) {
+        List<String> ids = new ArrayList<>();
+        if (list != null) {
+            for (Friendship f : list) ids.add(received ? f.getRequesterId() : f.getReceiverId());
+        }
+        if (ids.isEmpty()) {
+            target.clear();
+            ad.notifyDataSetChanged();
+            afterListChanged();
+            return;
+        }
+        ContactRepository.getInstance().getUsersByIds(ids, new AuthCallback<List<User>>() {
+            @Override
+            public void onSuccess(List<User> users) {
+                if (isFinishing() || isDestroyed()) return;
+                Map<String, String> names = new HashMap<>();
+                for (User u : users) names.put(u.getUserId(), u.getDisplayName());
+                target.clear();
+                for (Friendship f : list) {
+                    String uid = received ? f.getRequesterId() : f.getReceiverId();
+                    String n = names.get(uid);
+                    target.add(new FriendRequestsAdapter.Item(n == null ? "?" : n, uid, f.getFriendshipId()));
+                }
+                ad.notifyDataSetChanged();
+                afterListChanged();
+            }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        });
+    }
+
+    private void afterListChanged() {
+        tvSentFooter.setText(getResources().getQuantityString(
+                R.plurals.friend_requests_sent_footer, sentItems.size(), sentItems.size()));
+        selectTab(receivedTab);
+    }
+
+    private void toast(String msg) {
+        if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
 }

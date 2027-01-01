@@ -146,26 +146,72 @@ public class ChatRepository {
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
-    /**
-     * Adds members to a Group Chat.
-     */
-    public void addGroupMembers(@NonNull String chatId, @NonNull List<String> newMemberIds, @NonNull AuthCallback<Void> callback) {
-        firestore.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .update("participants", FieldValue.arrayUnion(newMemberIds.toArray()), "updatedAt", Timestamp.now())
-                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+    /** Thêm thành viên (chỉ admin) + 1 tin hệ thống trong cùng transaction. */
+    public void addGroupMembers(@NonNull String chatId, @NonNull String actorId,
+                                @NonNull List<String> newMemberIds, @NonNull String systemText,
+                                @NonNull AuthCallback<Void> callback) {
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        firestore.runTransaction(tx -> {
+            Chat chat = tx.get(chatRef).toObject(Chat.class);
+            if (chat == null) return null;
+            List<String> participants = new ArrayList<>(chat.getParticipants());
+            for (String id : newMemberIds) {
+                if (!participants.contains(id)) participants.add(id);
+            }
+            Map<String, Object> updates = systemUpdates(actorId, systemText);
+            updates.put("participants", participants);
+            tx.update(chatRef, updates);
+            tx.set(chatRef.collection(SUB_COLLECTION_MESSAGES).document(),
+                    systemMessage(actorId, systemText));
+            return null;
+        }).addOnSuccessListener(v -> callback.onSuccess(null))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
     /**
-     * Removes a member from a Group Chat.
+     * Xoá thành viên hoặc tự rời nhóm: gỡ khỏi participants và adminIds.
+     * Admin cuối cùng rời đi thì người đầu tiên còn lại lên admin.
      */
-    public void removeGroupMember(@NonNull String chatId, @NonNull String memberId, @NonNull AuthCallback<Void> callback) {
-        firestore.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .update("participants", FieldValue.arrayRemove(memberId), "updatedAt", Timestamp.now())
-                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
+    public void removeGroupMembers(@NonNull String chatId, @NonNull String actorId,
+                                   @NonNull List<String> memberIds, @NonNull String systemText,
+                                   @NonNull AuthCallback<Void> callback) {
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        firestore.runTransaction(tx -> {
+            Chat chat = tx.get(chatRef).toObject(Chat.class);
+            if (chat == null) return null;
+            List<String> participants = new ArrayList<>(chat.getParticipants());
+            List<String> admins = chat.getAdminIds() == null
+                    ? new ArrayList<>() : new ArrayList<>(chat.getAdminIds());
+            participants.removeAll(memberIds);
+            admins.removeAll(memberIds);
+            if (admins.isEmpty() && !participants.isEmpty()) admins.add(participants.get(0));
+            Map<String, Object> updates = systemUpdates(actorId, systemText);
+            updates.put("participants", participants);
+            updates.put("adminIds", admins);
+            tx.update(chatRef, updates);
+            tx.set(chatRef.collection(SUB_COLLECTION_MESSAGES).document(),
+                    systemMessage(actorId, systemText));
+            return null;
+        }).addOnSuccessListener(v -> callback.onSuccess(null))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    private Map<String, Object> systemUpdates(String actorId, String text) {
+        Map<String, Object> lastMessage = new HashMap<>();
+        lastMessage.put("senderId", actorId);
+        lastMessage.put("text", text);
+        lastMessage.put("type", Message.TYPE_SYSTEM);
+        lastMessage.put("timestamp", FieldValue.serverTimestamp());
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("lastMessage", lastMessage);
+        updates.put("updatedAt", FieldValue.serverTimestamp());
+        return updates;
+    }
+
+    private Message systemMessage(String actorId, String text) {
+        Message message = Message.newText(actorId, "", "", text);
+        message.setType(Message.TYPE_SYSTEM);
+        return message;
     }
 
     /**
@@ -396,8 +442,58 @@ public class ChatRepository {
     }
 
     /** Gửi tin trong 1 batch: ghi tin + cập nhật chats/{chatId} (participants, lastMessage, unreadCount). */
+    /** Chat nhóm có id bắt đầu bằng "group_" (xem createGroupChat). */
+    public static boolean isGroupChatId(String chatId) {
+        return chatId != null && chatId.startsWith("group_");
+    }
+
+    /**
+     * Gửi tin vào nhóm: KHÔNG ghi đè type/participants của nhóm (khác nhánh 1-1 bên dưới),
+     * tăng unreadCount cho mọi thành viên khác người gửi.
+     */
+    private void sendGroupMessage(String chatId, Message message, AuthCallback<Void> callback) {
+        String senderId = message.getSenderId();
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        DocumentReference msgRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document();
+
+        chatRef.get().addOnSuccessListener(snapshot -> {
+            Map<String, Object> lastMessage = new HashMap<>();
+            lastMessage.put("senderId", senderId);
+            lastMessage.put("text", previewOf(message));
+            lastMessage.put("type", message.getType());
+            lastMessage.put("timestamp", FieldValue.serverTimestamp());
+            lastMessage.put("readBy", Arrays.asList(senderId));
+
+            Map<String, Object> updates = new HashMap<>();
+            updates.put("lastMessage", lastMessage);
+            updates.put("updatedAt", FieldValue.serverTimestamp());
+            updates.put("unreadCount." + senderId, 0);
+            updates.put("lastReadAt." + senderId, FieldValue.serverTimestamp());
+
+            Object participants = snapshot.get("participants");
+            if (participants instanceof List) {
+                for (Object member : (List<?>) participants) {
+                    if (member instanceof String && !member.equals(senderId)) {
+                        updates.put("unreadCount." + member, FieldValue.increment(1));
+                    }
+                }
+            }
+
+            WriteBatch batch = firestore.batch();
+            batch.update(chatRef, updates);
+            batch.set(msgRef, message);
+            batch.commit()
+                    .addOnSuccessListener(unused -> callback.onSuccess(null))
+                    .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+        }).addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
     public void sendMessage(String chatId, String receiverId, Message message,
                             AuthCallback<Void> callback) {
+        if (isGroupChatId(chatId)) {
+            sendGroupMessage(chatId, message, callback);
+            return;
+        }
         String senderId = message.getSenderId();
 
         DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
@@ -567,7 +663,8 @@ public class ChatRepository {
     }
 
     private String previewOf(Message message) {
-        if (Message.TYPE_TEXT.equals(message.getType())) {
+        if (Message.TYPE_TEXT.equals(message.getType())
+                || Message.TYPE_SYSTEM.equals(message.getType())) {
             return message.getContent();
         }
         return message.getType();

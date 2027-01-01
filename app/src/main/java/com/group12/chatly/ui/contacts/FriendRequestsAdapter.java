@@ -18,7 +18,16 @@ public class FriendRequestsAdapter extends RecyclerView.Adapter<FriendRequestsAd
     /** Dữ liệu hiển thị của 1 lời mời (tạm cho UI; thay bằng Friendship/User ở bước logic). */
     public static class Item {
         public final String name;
-        public Item(String name) { this.name = name; }
+        public final String uid;
+        public final String friendshipId;
+
+        public Item(String name) { this(name, null, null); }
+
+        public Item(String name, String uid, String friendshipId) {
+            this.name = name;
+            this.uid = uid;
+            this.friendshipId = friendshipId;
+        }
     }
 
     public interface Listener {

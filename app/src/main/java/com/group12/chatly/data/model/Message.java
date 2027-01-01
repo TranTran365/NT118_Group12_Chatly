@@ -17,6 +17,7 @@ public class Message implements Serializable {
     public static final String TYPE_VOICE = "VOICE";
     public static final String TYPE_FILE = "FILE";
     public static final String TYPE_LOCATION = "LOCATION";
+    public static final String TYPE_SYSTEM = "SYSTEM";
 
     private String messageId;
     private String chatId;
@@ -35,6 +36,10 @@ public class Message implements Serializable {
     // Thêm từ #23
     private Map<String, String> reactions = new HashMap<>(); // userId -> emoji
     private String caption;
+
+    private String replyTo;
+    public String getReplyTo() { return replyTo; }
+    public void setReplyTo(String replyTo) { this.replyTo = replyTo; }
 
     public Message() {
     }

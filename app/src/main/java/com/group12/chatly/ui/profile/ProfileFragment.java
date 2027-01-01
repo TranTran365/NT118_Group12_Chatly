@@ -82,6 +82,12 @@ public class ProfileFragment extends Fragment {
         profileViewModel.loadUserProfile();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (profileViewModel != null) profileViewModel.loadUserProfile();
+    }
+
     private void setupInsets(View root) {
         View header = root.findViewById(R.id.header_profile);
         final int basePaddingTop = header.getPaddingTop();

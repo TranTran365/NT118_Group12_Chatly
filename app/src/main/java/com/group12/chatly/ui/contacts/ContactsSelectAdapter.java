@@ -19,12 +19,18 @@ public class ContactsSelectAdapter extends RecyclerView.Adapter<ContactsSelectAd
 
     /** Dữ liệu hiển thị (tạm cho UI; thay bằng User/Contact ở bước logic). */
     public static class Item {
+        public final String uid;
         public final String name;
         public final String status;
         public final boolean online;
         public boolean selected;
 
         public Item(String name, String status, boolean online) {
+            this(null, name, status, online);
+        }
+
+        public Item(String uid, String name, String status, boolean online) {
+            this.uid = uid;
             this.name = name;
             this.status = status;
             this.online = online;

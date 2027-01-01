@@ -179,6 +179,33 @@
             android:theme="@style/Theme.Chatly.Register"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".ui.contacts.GroupInfoActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register" />
+
+        <activity
+            android:name=".ui.contacts.LockedChatsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register" />
+
+        <activity
+            android:name=".ui.chat.ChatMediaGalleryActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register" />
+
+        <activity
+            android:name=".ui.profile.ChangePasswordActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chatly.Register"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.contacts.QrFriendActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Chatly.Register" />
+
         <!-- FileProvider for secure photo capture and media sharing -->
         <provider
             android:name="androidx.core.content.FileProvider"

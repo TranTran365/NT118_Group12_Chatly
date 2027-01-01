@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
@@ -13,15 +14,17 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.group12.chatly.R;
+import com.group12.chatly.data.model.Friendship;
+import com.group12.chatly.data.model.User;
+import com.group12.chatly.data.repository.AuthCallback;
+import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.data.repository.ContactRepository;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class BlockedPeopleActivity extends AppCompatActivity
         implements UnblockFriendDialogFragment.Listener {
-
-    // TODO: bỏ khi làm logic. true = xem frame blocked_list_empty, false = có 1 người (Quân Lê).
-    private static final boolean PREVIEW_EMPTY = true;
 
     private TextView tvSubtitle, tvFooter;
     private RecyclerView rvBlocked;
@@ -53,6 +56,7 @@ public class BlockedPeopleActivity extends AppCompatActivity
             @Override
             public void onOpen(FriendRequestsAdapter.Item item) {
                 Intent intent = new Intent(BlockedPeopleActivity.this, FriendProfileActivity.class);
+                intent.putExtra(FriendProfileActivity.EXTRA_UID, item.uid);
                 intent.putExtra(FriendProfileActivity.EXTRA_NAME, item.name);
                 intent.putExtra(FriendProfileActivity.EXTRA_BLOCKED, true);
                 startActivity(intent);
@@ -61,15 +65,49 @@ public class BlockedPeopleActivity extends AppCompatActivity
         rvBlocked.setAdapter(adapter);
 
         setupInsets();
-        showPreview();
     }
 
-    /** Dữ liệu mẫu để so với Figma. Thay bằng dữ liệu thật ở bước logic. */
-    private void showPreview() {
-        items.clear();
-        if (!PREVIEW_EMPTY) items.add(new FriendRequestsAdapter.Item("Quân Lê"));
-        adapter.notifyDataSetChanged();
+    @Override
+    protected void onResume() {
+        super.onResume();
+        load(); // quay về từ profile (vừa unblock) thì tải lại
+    }
+
+    private void load() {
+        String me = AuthRepository.getInstance().getCurrentUserId();
+        if (me == null) return;
+        ContactRepository repo = ContactRepository.getInstance();
+        repo.getBlocked(me, new AuthCallback<List<Friendship>>() {
+            @Override
+            public void onSuccess(List<Friendship> list) {
+                List<String> ids = new ArrayList<>();
+                for (Friendship f : list) ids.add(f.getReceiverId());
+                repo.getUsersByIds(ids, new AuthCallback<List<User>>() {
+                    @Override
+                    public void onSuccess(List<User> users) {
+                        items.clear();
+                        for (User u : users) {
+                            String name = u.getDisplayName() == null ? "?" : u.getDisplayName();
+                            items.add(new FriendRequestsAdapter.Item(name, u.getUserId(),
+                                    ContactRepository.getCompositeFriendshipId(me, u.getUserId())));
+                        }
+                        adapter.notifyDataSetChanged();
+                        bindState();
+                    }
+
+                    @Override
+                    public void onFailure(String errorMessage) { toast(errorMessage); }
+                });
+            }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        });
         bindState();
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     /** Cập nhật câu phụ, danh sách, footer và khối rỗng theo số người bị chặn. */
@@ -89,14 +127,16 @@ public class BlockedPeopleActivity extends AppCompatActivity
 
     @Override
     public void onUnblockConfirmed() {
-        // TODO (bước logic): gọi unblock thật cho pendingUnblock.
-        // Hiện chỉ bỏ khỏi danh sách mẫu để xem được frame rỗng.
-        if (pendingUnblock != null) {
-            items.remove(pendingUnblock);
-            pendingUnblock = null;
-            adapter.notifyDataSetChanged();
-            bindState();
-        }
+        String me = AuthRepository.getInstance().getCurrentUserId();
+        if (me == null || pendingUnblock == null) return;
+        ContactRepository.getInstance().unblockUser(me, pendingUnblock.uid, new AuthCallback<Void>() {
+            @Override
+            public void onSuccess(Void result) { load(); }
+
+            @Override
+            public void onFailure(String errorMessage) { toast(errorMessage); }
+        });
+        pendingUnblock = null;
     }
 
     private void setupInsets() {

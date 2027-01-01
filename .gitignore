@@ -46,3 +46,8 @@ desktop.ini
 *~
 
 .vscode/
+
+.agents/
+skills-lock.json
+*.patch
+
