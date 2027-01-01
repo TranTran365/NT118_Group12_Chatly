@@ -140,7 +140,11 @@ public class ProfileViewModel extends ViewModel {
      * Signs out the current user session.
      */
     public void logout() {
-        authRepository.logout();
+        logout(null);
+    }
+
+    public void logout(@Nullable Runnable onDone) {
+        authRepository.logout(onDone);
         userProfileState.setValue(AuthState.idle());
     }
 

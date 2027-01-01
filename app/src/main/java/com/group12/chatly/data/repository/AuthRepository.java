@@ -496,17 +496,41 @@ public class AuthRepository {
      * Signs out the current user.
      */
     public void logout() {
+        logout(null);
+    }
+
+    public void logout(@Nullable Runnable onDone) {
         updateOnlineStatus(false);
         FirebaseUser user = firebaseAuth.getCurrentUser();
         if (user == null) {
             firebaseAuth.signOut();
+            if (onDone != null) onDone.run();
             return;
         }
+
+        AtomicBoolean done = new AtomicBoolean(false);
+        Runnable finish = () -> {
+            if (done.compareAndSet(false, true)) {
+                try {
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+                } catch (Exception ignored) {
+                }
+                firebaseAuth.signOut();
+                if (onDone != null) onDone.run();
+            }
+        };
+
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(finish, 3000);
+        } catch (Exception ignored) {
+            // Might fail in JVM unit tests where Looper isn't mocked
+        }
+
         String uid = user.getUid();
         try {
             FirebaseInstallations.getInstance().getId().addOnCompleteListener(task -> {
                 if (!task.isSuccessful() || task.getResult() == null) {
-                    firebaseAuth.signOut();
+                    finish.run();
                     return;
                 }
                 String installationId = task.getResult();
@@ -530,18 +554,18 @@ public class AuthRepository {
                                         }
                                     }
                                     if (deviceCount == 0) {
-                                        firebaseAuth.signOut();
+                                        finish.run();
                                     } else {
-                                        batch.commit().addOnCompleteListener(unused -> firebaseAuth.signOut());
+                                        batch.commit().addOnCompleteListener(unused -> finish.run());
                                     }
                                 } else {
-                                    firebaseAuth.signOut();
+                                    finish.run();
                                 }
                             });
                         });
             });
         } catch (Exception ignored) {
-            firebaseAuth.signOut();
+            finish.run();
         }
     }
 

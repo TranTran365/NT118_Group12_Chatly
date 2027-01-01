@@ -324,8 +324,12 @@ public class ProfileFragment extends Fragment {
                 .setBackgroundInsetEnd(inset)
                 .create();
 
-        content.findViewById(R.id.btn_logout_stay).setOnClickListener(v -> dialog.dismiss());
-        content.findViewById(R.id.btn_logout_confirm).setOnClickListener(v -> {
+        View btnConfirm = content.findViewById(R.id.btn_logout_confirm);
+        View btnStay = content.findViewById(R.id.btn_logout_stay);
+        btnStay.setOnClickListener(v -> dialog.dismiss());
+        btnConfirm.setOnClickListener(v -> {
+            btnConfirm.setEnabled(false);
+            btnStay.setEnabled(false);
             dialog.dismiss();
             logout();
         });
@@ -333,16 +337,17 @@ public class ProfileFragment extends Fragment {
     }
 
     private void logout() {
-        PinManager.getInstance(requireContext()).clear();
-        AppLockManager.reset();
-        if (ChatlyApplication.getInstance() != null) {
-            ChatlyApplication.getInstance().uninitCallService();
-        }
-        profileViewModel.logout();
-
-        Intent intent = new Intent(requireContext(), WelcomeActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
+        Context appContext = requireContext().getApplicationContext();
+        profileViewModel.logout(() -> {
+            PinManager.getInstance(appContext).clear();
+            AppLockManager.reset();
+            if (ChatlyApplication.getInstance() != null) {
+                ChatlyApplication.getInstance().uninitCallService();
+            }
+            Intent intent = new Intent(appContext, WelcomeActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            appContext.startActivity(intent);
+        });
     }
 
     private static String initialsOf(@Nullable String name) {

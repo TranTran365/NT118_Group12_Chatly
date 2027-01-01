@@ -63,6 +63,9 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
+        if (FirebaseAuth.getInstance().getCurrentUser() == null) {
+            return;
+        }
         Log.d(TAG, "FCM message received from: " + remoteMessage.getFrom());
 
         String title = null;
