@@ -20,6 +20,7 @@ import androidx.fragment.app.FragmentManager;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.group12.chatly.data.repository.AuthRepository;
+import com.group12.chatly.multimedia.call.DemoCallBootstrap;
 import com.group12.chatly.ui.chats.ChatsFragment;
 import com.group12.chatly.ui.contacts.ContactsFragment;
 import com.group12.chatly.ui.profile.ProfileFragment;
@@ -92,6 +93,12 @@ public class MainActivity extends AppCompatActivity {
             ActivityCompat.requestPermissions(this,
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        DemoCallBootstrap.requestNow();
     }
 
     private void show(Fragment target) {

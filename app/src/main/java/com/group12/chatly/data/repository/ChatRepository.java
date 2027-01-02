@@ -9,6 +9,7 @@ import com.google.firebase.Timestamp;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
 import com.group12.chatly.data.model.Chat;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.LinkedHashSet;
 
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.SetOptions;
@@ -72,29 +74,31 @@ public class ChatRepository {
                                       @NonNull String targetUserId,
                                       @NonNull AuthCallback<Chat> callback) {
         String chatId = getDirectChatId(currentUserId, targetUserId);
-
-        firestore.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .get()
-                .addOnSuccessListener(snapshot -> {
-                    if (snapshot.exists()) {
-                        Chat chat = snapshot.toObject(Chat.class);
-                        if (chat != null) {
-                            callback.onSuccess(chat);
-                            return;
-                        }
-                    }
-
-                    // Create new direct chat
-                    List<String> participants = Arrays.asList(currentUserId, targetUserId);
-                    Chat newChat = new Chat(chatId, Chat.TYPE_DIRECT, participants);
-
-                    firestore.collection(COLLECTION_CHATS)
-                            .document(chatId)
-                            .set(newChat)
-                            .addOnSuccessListener(aVoid -> callback.onSuccess(newChat))
-                            .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
-                })
+        if (currentUserId.equals(targetUserId)) {
+            callback.onFailure("Cannot create a chat with yourself.");
+            return;
+        }
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        firestore.runTransaction(transaction -> {
+            DocumentSnapshot snapshot = transaction.get(chatRef);
+            if (snapshot.exists()) {
+                Chat existing = snapshot.toObject(Chat.class);
+                if (existing == null || !Chat.TYPE_DIRECT.equals(existing.getType())
+                        || existing.getParticipants() == null || existing.getParticipants().size() != 2
+                        || !existing.getParticipants().contains(currentUserId)
+                        || !existing.getParticipants().contains(targetUserId)) {
+                    throw new FirebaseFirestoreException("Invalid chat participants.",
+                            FirebaseFirestoreException.Code.PERMISSION_DENIED);
+                }
+                existing.setChatId(chatId);
+                return existing;
+            }
+            List<String> participants = new ArrayList<>(Arrays.asList(currentUserId, targetUserId));
+            Collections.sort(participants);
+            Chat created = new Chat(chatId, Chat.TYPE_DIRECT, participants);
+            transaction.set(chatRef, created);
+            return created;
+        }).addOnSuccessListener(callback::onSuccess)
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }
 
@@ -106,14 +110,20 @@ public class ChatRepository {
                                 @Nullable String avatarUrl,
                                 @NonNull List<String> memberIds,
                                 @NonNull AuthCallback<Chat> callback) {
-        String chatId = "group_" + UUID.randomUUID().toString();
-        List<String> allParticipants = new ArrayList<>(memberIds);
-        if (!allParticipants.contains(currentUserId)) {
-            allParticipants.add(currentUserId);
+        String name = groupName.trim();
+        LinkedHashSet<String> unique = new LinkedHashSet<>(memberIds);
+        unique.remove(null);
+        unique.remove("");
+        unique.add(currentUserId);
+        if (name.isEmpty() || name.length() > 80 || unique.size() < 3 || unique.size() > 30) {
+            callback.onFailure("A group needs a name and 3–30 distinct members.");
+            return;
         }
+        String chatId = "group_" + UUID.randomUUID().toString();
+        List<String> allParticipants = new ArrayList<>(unique);
 
         Chat groupChat = new Chat(chatId, Chat.TYPE_GROUP, allParticipants);
-        groupChat.setName(groupName);
+        groupChat.setName(name);
         groupChat.setAvatarUrl(avatarUrl != null ? avatarUrl : "");
         groupChat.setAdminIds(Collections.singletonList(currentUserId));
 
@@ -188,6 +198,7 @@ public class ChatRepository {
                 .addOnSuccessListener(aVoid -> {
                     // Update lastMessage on Chat document
                     Map<String, Object> lastMsg = new HashMap<>();
+                    lastMsg.put("messageId", message.getMessageId());
                     lastMsg.put("senderId", message.getSenderId());
                     lastMsg.put("text", message.getContent());
                     lastMsg.put("type", message.getType());
@@ -323,13 +334,7 @@ public class ChatRepository {
      * Recalls (soft-deletes) a message.
      */
     public void recallMessage(@NonNull String chatId, @NonNull String messageId, @NonNull AuthCallback<Void> callback) {
-        firestore.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .collection(SUB_COLLECTION_MESSAGES)
-                .document(messageId)
-                .update("deleted", true, "content", "Tin nhắn đã bị thu hồi")
-                .addOnSuccessListener(aVoid -> callback.onSuccess(null))
-                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+        deleteMessage(chatId, messageId, callback);
     }
 
     /**
@@ -399,14 +404,33 @@ public class ChatRepository {
     public void sendMessage(String chatId, String receiverId, Message message,
                             AuthCallback<Void> callback) {
         String senderId = message.getSenderId();
+        message.setReceiverId(receiverId);
+        List<String> participants = new ArrayList<>(Arrays.asList(senderId, receiverId));
+        Collections.sort(participants);
+        sendToParticipants(chatId, participants, Chat.TYPE_DIRECT, message, callback);
+    }
+
+    public void sendGroupMessage(String chatId, List<String> participants, Message message,
+                                 AuthCallback<Void> callback) {
+        if (participants == null || participants.size() < 3 || !participants.contains(message.getSenderId())) {
+            callback.onFailure("Group members are unavailable.");
+            return;
+        }
+        message.setReceiverId(null);
+        sendToParticipants(chatId, new ArrayList<>(participants), Chat.TYPE_GROUP, message, callback);
+    }
+
+    private void sendToParticipants(String chatId, List<String> participants, String type,
+                                    Message message, AuthCallback<Void> callback) {
+        String senderId = message.getSenderId();
+        message.setChatId(chatId);
 
         DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
         DocumentReference msgRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document();
-
-        List<String> participants = Arrays.asList(senderId, receiverId);
-        Collections.sort(participants);
+        message.setMessageId(msgRef.getId());
 
         Map<String, Object> lastMessage = new HashMap<>();
+        lastMessage.put("messageId", msgRef.getId());
         lastMessage.put("senderId", senderId);
         lastMessage.put("text", previewOf(message));
         lastMessage.put("type", message.getType());
@@ -414,14 +438,15 @@ public class ChatRepository {
         lastMessage.put("readBy", Arrays.asList(senderId));
 
         Map<String, Object> unread = new HashMap<>();
-        unread.put(receiverId, FieldValue.increment(1));
-        unread.put(senderId, 0);
+        for (String participant : participants) {
+            unread.put(participant, senderId.equals(participant) ? 0 : FieldValue.increment(1));
+        }
 
         Map<String, Object> lastReadAt = new HashMap<>();
         lastReadAt.put(senderId, FieldValue.serverTimestamp());
 
         Map<String, Object> chatData = new HashMap<>();
-        chatData.put("type", Chat.TYPE_DIRECT);
+        chatData.put("type", type);
         chatData.put("participants", participants);
         chatData.put("lastMessage", lastMessage);
         chatData.put("unreadCount", unread);
@@ -434,6 +459,19 @@ public class ChatRepository {
         batch.commit()
                 .addOnSuccessListener(unused -> callback.onSuccess(null))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    public void getChatById(String chatId, AuthCallback<Chat> callback) {
+        firestore.collection(COLLECTION_CHATS).document(chatId).get()
+                .addOnSuccessListener(snapshot -> {
+                    Chat chat = snapshot.toObject(Chat.class);
+                    if (chat == null) callback.onFailure("Conversation not found.");
+                    else {
+                        chat.setChatId(snapshot.getId());
+                        callback.onSuccess(chat);
+                    }
+                })
+                .addOnFailureListener(error -> callback.onFailure(error.getMessage()));
     }
 
     public ListenerRegistration listenForMessages(String chatId, MessagesListener listener) {
@@ -541,11 +579,36 @@ public class ChatRepository {
     }
 
     public void deleteMessage(String chatId, String messageId, AuthCallback<Void> callback) {
-        firestore.collection(COLLECTION_CHATS)
-                .document(chatId)
-                .collection(SUB_COLLECTION_MESSAGES)
-                .document(messageId)
-                .update("deleted", true, "content", "")
+        DocumentReference chatRef = firestore.collection(COLLECTION_CHATS).document(chatId);
+        DocumentReference messageRef = chatRef.collection(SUB_COLLECTION_MESSAGES).document(messageId);
+        firestore.runTransaction(transaction -> {
+                    DocumentSnapshot chat = transaction.get(chatRef);
+                    DocumentSnapshot original = transaction.get(messageRef);
+                    if (!original.exists()) {
+                        throw new FirebaseFirestoreException("Message no longer exists.",
+                                FirebaseFirestoreException.Code.NOT_FOUND);
+                    }
+                    Map<String, Object> updates = new HashMap<>();
+                    updates.put("deleted", true);
+                    updates.put("content", "");
+                    updates.put("caption", FieldValue.delete());
+                    updates.put("fileMetaData", FieldValue.delete());
+                    transaction.update(messageRef, updates);
+
+                    Object lastId = chat.get("lastMessage.messageId");
+                    // Legacy previews have no message ID: match timestamp, sender and preview.
+                    boolean legacyMatch = lastId == null && original.getTimestamp("createdAt") != null
+                            && original.getTimestamp("createdAt").equals(chat.getTimestamp("lastMessage.timestamp"))
+                            && java.util.Objects.equals(original.getString("senderId"), chat.getString("lastMessage.senderId"))
+                            && java.util.Objects.equals(
+                                    Message.TYPE_TEXT.equals(original.getString("type"))
+                                            ? original.getString("content") : original.getString("type"),
+                                    chat.getString("lastMessage.text"));
+                    if (messageId.equals(lastId) || legacyMatch) {
+                        transaction.update(chatRef, "lastMessage.text", "", "lastMessage.type", "DELETED");
+                    }
+                    return null;
+                })
                 .addOnSuccessListener(aVoid -> callback.onSuccess(null))
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
     }

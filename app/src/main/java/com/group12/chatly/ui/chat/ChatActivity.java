@@ -1,5 +1,6 @@
 package com.group12.chatly.ui.chat;
 
+import android.Manifest;
 import android.content.Context;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -20,8 +21,11 @@ import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -32,16 +36,24 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.Message;
+import com.group12.chatly.data.model.Chat;
 
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
 import com.group12.chatly.data.repository.ChatRepository;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.multimedia.call.DemoCallBootstrap;
+import com.group12.chatly.utils.PermissionHelper;
 
 import java.util.List;
+import java.util.ArrayList;
 public class ChatActivity extends AppCompatActivity implements AttachmentBottomSheet.Listener {
 
     public static final String EXTRA_TARGET_USER_ID = "extra_target_user_id";
     public static final String EXTRA_TARGET_USER_NAME = "extra_target_user_name";
+    public static final String EXTRA_GROUP_CHAT_ID = "extra_group_chat_id";
+    private static final String STATE_REPLY_ID = "reply_message_id";
+    private static final String STATE_PENDING_CALL = "pending_video_call";
 
     private static final long TYPING_THROTTLE_MS = 2500; // đang gõ: ghi tối đa 1 lần / 2,5s
     private static final long TYPING_IDLE_MS = 3000;     // ngừng gõ 3s thì tắt
@@ -51,6 +63,10 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private String targetUserId;
     private String targetUserName;
     private String chatId;
+    private boolean isGroup;
+    private List<String> groupParticipants = new ArrayList<>();
+    private String groupSenderName;
+    private String groupSenderAvatar;
 
     private RecyclerView rcvMessages;
     private EditText etMessage;
@@ -58,6 +74,12 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     private ImageView btnCamera;
     private TextView tvUserName, tvUserStatus;
     private View btnScrollBottom;
+    private View replyPreview;
+    private TextView tvReplyPreview;
+    private String replyToMessageId;
+    private Boolean pendingVideoCall;
+    private ActivityResultLauncher<String[]> callPermissionLauncher;
+    private boolean chatReady;
 
     private MessageAdapter messageAdapter;
     private ChatMediaController mediaController;
@@ -100,23 +122,60 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         currentUserId = AuthRepository.getInstance().getCurrentUserId();
         targetUserId = getIntent().getStringExtra(EXTRA_TARGET_USER_ID);
         targetUserName = getIntent().getStringExtra(EXTRA_TARGET_USER_NAME);
+        String groupId = getIntent().getStringExtra(EXTRA_GROUP_CHAT_ID);
+        isGroup = !TextUtils.isEmpty(groupId);
 
-        if (currentUserId == null || targetUserId == null) {
+        if (currentUserId == null || (!isGroup && targetUserId == null)) {
             Toast.makeText(this, "User information missing", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
-        chatId = ChatRepository.getDirectChatId(currentUserId, targetUserId);
+        chatId = isGroup ? groupId : ChatRepository.getDirectChatId(currentUserId, targetUserId);
         chatRepository = ChatRepository.getInstance();
+        if (isGroup) {
+            chatRepository.getUserById(currentUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
+                @Override public void onSuccess(com.group12.chatly.data.model.User user) {
+                    if (isFinishing() || isDestroyed()) return;
+                    groupSenderName = user.getDisplayName();
+                    groupSenderAvatar = user.getAvatarUrl();
+                }
+                @Override public void onFailure(String error) { /* Fall back to the authentication profile. */ }
+            });
+        }
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_PENDING_CALL)) {
+            pendingVideoCall = savedInstanceState.getBoolean(STATE_PENDING_CALL);
+        }
+        callPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+            Boolean video = pendingVideoCall;
+            pendingVideoCall = null;
+            if (video == null) return;
+            if (PermissionHelper.hasAudioPermission(this) && (!video || PermissionHelper.hasCameraPermission(this))) {
+                startCall(video);
+            } else {
+                Toast.makeText(this, R.string.chat_media_call_permission, Toast.LENGTH_LONG).show();
+            }
+        });
 
         initViews();
         setupRecyclerView();
+        if (savedInstanceState != null) replyToMessageId = savedInstanceState.getString(STATE_REPLY_ID);
+        getSupportFragmentManager().setFragmentResultListener(
+                MessageActionsDialogFragment.REPLY_RESULT, this, (key, result) -> {
+                    String id = result.getString(MessageActionsDialogFragment.REPLY_MESSAGE_ID);
+                    Message original = messageAdapter.getMessageById(id);
+                    if (original != null && !original.isDeleted()) {
+                        replyToMessageId = id;
+                        updateReplyPreview();
+                        etMessage.requestFocus();
+                        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) imm.showSoftInput(etMessage, InputMethodManager.SHOW_IMPLICIT);
+                    }
+                });
         mediaController = new ChatMediaController(this, savedInstanceState, chatId, currentUserId,
-                targetUserId, chatRepository, messageAdapter);
+                targetUserId, messageAdapter);
         setupListeners();
-        listenMessages();
-        listenChatState();
+        prepareConversation();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -133,6 +192,51 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         });
     }
 
+    private void prepareConversation() {
+        setComposerEnabled(false);
+        AuthCallback<Chat> callback = new AuthCallback<Chat>() {
+                    @Override public void onSuccess(Chat chat) {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (isGroup) {
+                            if (!Chat.TYPE_GROUP.equals(chat.getType()) || chat.getParticipants() == null
+                                    || !chat.getParticipants().contains(currentUserId)) {
+                                onFailure("You are not a member of this group.");
+                                return;
+                            }
+                            groupParticipants = new ArrayList<>(chat.getParticipants());
+                            tvUserName.setText(TextUtils.isEmpty(chat.getName()) ? targetUserName : chat.getName());
+                            tvUserStatus.setText(getString(R.string.group_member_count, groupParticipants.size()));
+                        }
+                        chatReady = true;
+                        setComposerEnabled(true);
+                        listenMessages();
+                        if (!isGroup) listenChatState();
+                        if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                            chatRepository.markAsRead(chatId, currentUserId);
+                        }
+                    }
+                    @Override public void onFailure(String error) {
+                        if (isFinishing() || isDestroyed()) return;
+                        new AlertDialog.Builder(ChatActivity.this)
+                                .setMessage(getString(R.string.chat_open_failed, error == null ? "" : error))
+                                .setPositiveButton(R.string.chat_media_retry, (dialog, which) -> prepareConversation())
+                                .setNegativeButton(R.string.cancel, (dialog, which) -> finish())
+                                .setOnCancelListener(dialog -> finish()).show();
+                    }
+                };
+        if (isGroup) chatRepository.getChatById(chatId, callback);
+        else chatRepository.getOrCreateDirectChat(currentUserId, targetUserId, callback);
+    }
+
+    private void setComposerEnabled(boolean enabled) {
+        etMessage.setEnabled(enabled);
+        btnSend.setEnabled(enabled);
+        btnMic.setEnabled(enabled);
+        btnCamera.setEnabled(enabled);
+        btnAttachment.setEnabled(enabled);
+        findViewById(R.id.btnEmoji).setEnabled(enabled);
+    }
+
     private void initViews() {
         rcvMessages = findViewById(R.id.rcvMessages);
         etMessage = findViewById(R.id.etMessage);
@@ -144,12 +248,18 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         tvUserStatus = findViewById(R.id.tvUserStatus);
         btnAttachment = findViewById(R.id.btnAttachment);
         btnScrollBottom = findViewById(R.id.btnScrollBottom);
+        replyPreview = findViewById(R.id.layoutReplyPreview);
+        tvReplyPreview = findViewById(R.id.tvReplyPreview);
 
         tvUserName.setText(targetUserName != null ? targetUserName : "User");
-        tvUserStatus.setText(R.string.chat_status_online);
+        if (isGroup) {
+            tvUserStatus.setText("");
+            findViewById(R.id.btnCallVoice).setVisibility(View.GONE);
+            findViewById(R.id.btnCallVideo).setVisibility(View.GONE);
+        } else tvUserStatus.setText(R.string.chat_status_online);
 
         ImageView imgAvatar = findViewById(R.id.imgAvatar);
-        chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
+        if (!isGroup) chatRepository.getUserById(targetUserId, new AuthCallback<com.group12.chatly.data.model.User>() {
             @Override
             public void onSuccess(com.group12.chatly.data.model.User user) {
                 if (user != null && !isFinishing() && !isDestroyed()) {
@@ -190,7 +300,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     }
 
     private void setupRecyclerView() {
-        messageAdapter = new MessageAdapter(currentUserId);
+        messageAdapter = new MessageAdapter(currentUserId, isGroup);
         messageAdapter.setOnMessageClickListener(message ->
                 MessageActionsDialogFragment.newInstance(chatId, message, currentUserId)
                         .show(getSupportFragmentManager(), MessageActionsDialogFragment.TAG));
@@ -233,12 +343,13 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     private void setupListeners() {
         btnBack.setOnClickListener(v -> finish());
+        findViewById(R.id.btnCancelReply).setOnClickListener(v -> {
+            replyToMessageId = null;
+            updateReplyPreview();
+        });
 
-        // The call SDK still requires project credentials and an authenticated service lifecycle.
-        findViewById(R.id.btnCallVoice).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
-        findViewById(R.id.btnCallVideo).setOnClickListener(v ->
-                Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show());
+        findViewById(R.id.btnCallVoice).setOnClickListener(v -> requestCall(false));
+        findViewById(R.id.btnCallVideo).setOnClickListener(v -> requestCall(true));
 
         findViewById(R.id.btnEmoji).setOnClickListener(v -> toggleEmojiPicker());
         etMessage.setOnClickListener(v -> {
@@ -283,11 +394,35 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         });
     }
 
+    private void requestCall(boolean video) {
+        if (!ZegoCallHelper.isInitialized()) {
+            DemoCallBootstrap.requestNow();
+            Toast.makeText(this, R.string.chat_media_call_unavailable, Toast.LENGTH_LONG).show();
+        } else if (PermissionHelper.hasAudioPermission(this) && (!video || PermissionHelper.hasCameraPermission(this))) {
+            startCall(video);
+        } else {
+            pendingVideoCall = video;
+            callPermissionLauncher.launch(video
+                    ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}
+                    : new String[]{Manifest.permission.RECORD_AUDIO});
+        }
+    }
+
+    private void startCall(boolean video) {
+        boolean sent = ZegoCallHelper.startCall(this, targetUserId, targetUserName, video,
+                () -> Toast.makeText(this, R.string.chat_media_call_failed, Toast.LENGTH_LONG).show());
+        if (!sent) Toast.makeText(this, R.string.chat_media_call_failed, Toast.LENGTH_LONG).show();
+    }
+
     private void sendMessageText(String text) {
         etMessage.setText(""); // ô trống -> TextWatcher tự tắt trạng thái gõ
         Message msg = Message.newText(currentUserId, "", "", text);
+        String sentReplyId = replyToMessageId;
+        msg.setReplyToMessageId(sentReplyId);
+        replyToMessageId = null;
+        updateReplyPreview();
 
-        chatRepository.sendMessage(chatId, targetUserId, msg, new AuthCallback<Void>() {
+        sendChatMessage(msg, new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void result) {
                 // Sent successfully
@@ -296,10 +431,31 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
             @Override
             public void onFailure(String errorMessage) {
                 Toast.makeText(ChatActivity.this, "Failed: " + errorMessage, Toast.LENGTH_SHORT).show();
-                etMessage.setText(text);
-                etMessage.setSelection(text.length());
+                if (TextUtils.isEmpty(etMessage.getText())) {
+                    etMessage.setText(text);
+                    etMessage.setSelection(text.length());
+                    if (replyToMessageId == null) replyToMessageId = sentReplyId;
+                    updateReplyPreview();
+                }
             }
         });
+    }
+
+    void sendChatMessage(Message message, AuthCallback<Void> callback) {
+        if (!chatReady) {
+            callback.onFailure(getString(R.string.chat_group_not_ready));
+            return;
+        }
+        if (isGroup) {
+            com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+            String name = !TextUtils.isEmpty(groupSenderName) ? groupSenderName
+                    : user == null ? null : user.getDisplayName();
+            if (TextUtils.isEmpty(name)) name = currentUserId.substring(0, Math.min(8, currentUserId.length()));
+            message.setSenderName(name);
+            if (!TextUtils.isEmpty(groupSenderAvatar)) message.setSenderAvatar(groupSenderAvatar);
+            else if (user != null && user.getPhotoUrl() != null) message.setSenderAvatar(user.getPhotoUrl().toString());
+            chatRepository.sendGroupMessage(chatId, groupParticipants, message, callback);
+        } else chatRepository.sendMessage(chatId, targetUserId, message, callback);
     }
 
     private void listenMessages() {
@@ -310,6 +466,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
                 boolean isFirstLoad = messageAdapter.getItemCount() == 0;
 
                 messageAdapter.setMessages(messages);
+                updateReplyPreview();
 
                 if (!messages.isEmpty()) {
                     Message last = messages.get(messages.size() - 1);
@@ -343,6 +500,17 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
         });
     }
 
+    private void updateReplyPreview() {
+        if (replyPreview == null || messageAdapter == null) return;
+        if (TextUtils.isEmpty(replyToMessageId)) {
+            replyPreview.setVisibility(View.GONE);
+        } else {
+            tvReplyPreview.setText(getString(R.string.chat_reply_preview,
+                    messageAdapter.getReplySummary(this, replyToMessageId)));
+            replyPreview.setVisibility(View.VISIBLE);
+        }
+    }
+
     /** Theo dõi document chat: người kia đã đọc đến đâu (✓✓) và có đang gõ không. */
     private void listenChatState() {
         chatListenerRegistration = chatRepository.listenForChat(chatId, (chat, fromCache) -> {
@@ -359,6 +527,7 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     // ---------- Typing: phía người gõ ----------
 
     private void onUserTyping() {
+        if (isGroup) return;
         long now = SystemClock.elapsedRealtime();
         if (!iAmTyping || now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
             chatRepository.setTyping(chatId, currentUserId, true);
@@ -420,7 +589,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
     @Override
     protected void onResume() {
         super.onResume();
-        if (chatRepository != null) chatRepository.markAsRead(chatId, currentUserId);
+        DemoCallBootstrap.requestNow();
+        if (chatReady) chatRepository.markAsRead(chatId, currentUserId);
     }
 
     @Override
@@ -437,6 +607,8 @@ public class ChatActivity extends AppCompatActivity implements AttachmentBottomS
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
+        if (replyToMessageId != null) outState.putString(STATE_REPLY_ID, replyToMessageId);
+        if (pendingVideoCall != null) outState.putBoolean(STATE_PENDING_CALL, pendingVideoCall);
         if (mediaController != null) mediaController.saveState(outState);
         super.onSaveInstanceState(outState);
     }

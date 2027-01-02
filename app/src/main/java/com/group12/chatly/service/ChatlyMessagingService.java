@@ -36,7 +36,7 @@ public class ChatlyMessagingService extends FirebaseMessagingService {
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
-        Log.d(TAG, "Refreshed FCM token: " + token);
+        Log.d(TAG, "FCM token refreshed");
         sendRegistrationToServer(token);
     }
 

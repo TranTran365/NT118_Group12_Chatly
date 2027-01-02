@@ -1,39 +1,44 @@
-# Tiến độ multimedia – 05/12/2026
+# Tiến độ Chatly và multimedia – 14/12/2026
 
-Tài liệu này phản ánh source trong workspace, gồm các thay đổi đang phát triển. “Đã triển khai” nghĩa là có luồng trong code; chưa đồng nghĩa đã nghiệm thu trên thiết bị hoặc trên Firebase thật.
-
-> Cập nhật kiểm thử 07/12/2026: debug APK build thành công và 41/41 unit test pass; workspace vẫn thiếu `app/google-services.json` và chưa kiểm thử Firebase/thiết bị thật.
+“Đã triển khai” dưới đây có nghĩa là đã có luồng tương ứng trong source. Việc build và test cục bộ không chứng minh luồng đó chạy đúng trên Firebase thật hoặc trên hai thiết bị.
 
 ## Đã triển khai trong source
 
 | Hạng mục | Kết quả hiện có |
 | --- | --- |
-| Ảnh và video | Chọn tối đa 10 ảnh/video; ảnh được nén trên luồng nền, sau đó upload lên Firebase Storage và gửi tin nhắn. Có màn hình xem ảnh và phát video. |
-| Camera và tệp | Chụp ảnh qua ứng dụng camera hệ thống hoặc chọn tài liệu qua trình chọn tệp; upload và gửi trong chat. Tệp mở bằng ứng dụng bên ngoài. |
-| Tin nhắn thoại | Bấm micro để bắt đầu ghi AAC/M4A, chọn gửi hoặc hủy; giới hạn 1–120 giây, upload rồi gửi tin nhắn. Có phát/dừng tiếp tục trong chat; rời màn hình sẽ dừng phát hoặc hủy ghi. |
-| Vị trí | Xin quyền vị trí chính xác hoặc gần đúng; hiển thị tọa độ và độ chính xác để người dùng xác nhận trước khi gửi. Tin nhắn mở bản đồ ngoài nếu chưa cấu hình Maps API key. Vị trí gần nhất chỉ được dùng nếu không quá 5 phút. |
-| Xử lý lỗi và cache | Có thông báo lỗi và lựa chọn thử lại upload/gửi khi màn hình còn mở; giới hạn upload dưới 50 MB; dọn tệp tạm multimedia cũ. Đã sửa điều kiện đọc trong `storage.rules` và ngăn khởi tạo Zego với cấu hình mẫu. |
+| Chat 1-1 | Gửi/nhận tin, trạng thái đọc/đang gõ, reaction và thu hồi. Tin trả lời tham chiếu ID tin gốc; khi thu hồi xóa nội dung, metadata và bản xem trước tin cuối nếu trùng. |
+| Chat nhóm cơ bản | Tạo nhóm 3–30 người, hiện danh sách nhóm và gửi tin/nội dung multimedia cho các thành viên. Thành viên được cố định lúc tạo; chưa có quản lý nhóm hoặc gọi nhóm. |
+| Kết bạn | Tìm người dùng, gửi lời mời, xem danh sách lời mời đến, chấp nhận/từ chối và hiển thị bạn đã chấp nhận. |
+| Ảnh và video | Chọn tối đa 10 ảnh/video; nén ảnh trên luồng nền, upload Storage, gửi tin; có màn xem ảnh/phát video. |
+| Camera và tệp | Chụp ảnh qua camera hệ thống hoặc chọn tài liệu; upload và gửi trong chat. Tệp mở bằng ứng dụng bên ngoài. |
+| Tin nhắn thoại | Bấm micro để ghi AAC/M4A, gửi hoặc hủy; thời lượng 1–120 giây. Có phát/dừng tiếp tục; rời màn hình sẽ dừng phát hoặc hủy ghi. |
+| Vị trí | Xin quyền, hiển thị tọa độ và độ chính xác để xác nhận trước khi gửi; có thể mở bản đồ ngoài. Vị trí gần nhất chỉ được dùng nếu không quá 5 phút. |
+| Gọi thử | Nối lời mời thoại/video ZEGOCLOUD và quyền camera/micro. Bản debug có dịch vụ cục bộ tự cấp/gia hạn token theo tài khoản đã đăng nhập; cần cấu hình và kiểm thử cuộc gọi thật. Chưa có backend production hoặc nhận cuộc gọi khi app đóng. |
+| Quyền dữ liệu | Có Firestore/Storage Rules theo thành viên và index cần cho danh sách chat trong source; có bài test emulator. Các file này **chưa được triển khai tự động lên Firebase của nhóm**. |
+| Lỗi và cache | Giới hạn upload dưới 50 MB, có thông báo lỗi và retry upload/gửi khi màn hình còn mở, có dọn một số tệp multimedia tạm cũ. |
 
-Các nút gọi trong chat hiện thông báo chưa cấu hình; UI cuộc gọi và helper Zego có sẵn nhưng chưa chứng minh được một cuộc gọi thật. Giao diện ghi âm hiện là bấm để ghi rồi bấm gửi/hủy; thao tác giữ, vuốt, khóa và tạm dừng chưa được kết nối.
+## Đã kiểm chứng
+
+- Debug APK và release APK build thành công; 51/51 unit test Android pass với cấu hình Firebase cục bộ.
+- Dịch vụ token demo: 5/5 bài kiểm thử Node pass. Máy ảo Android đã ghép nối ADB và trao đổi mã hóa với dịch vụ giả; kiểm thử Firebase Auth Emulator xác nhận app tự khởi tạo, yêu cầu token mới và dọn phiên khi đăng xuất. Các bài này dùng khóa/tài khoản giả, chưa xác nhận dịch vụ ZEGOCLOUD thật.
+- Firestore và Storage Emulator: 8/8 bài test Rules pass, gồm quyền hội thoại 1-1/nhóm, tin và tệp, thu hồi, lời mời kết bạn, avatar và truy cập chưa đăng nhập. Emulator không thay đổi Firebase thật và không chứng minh rules đang chạy trên đó.
+- Cài APK debug trên máy ảo Android mới tạo, mở từ Splash tới Welcome và Register; bấm đăng ký khi bỏ trống dữ liệu hiển thị lỗi tên, email và mật khẩu. Chưa đăng nhập hoặc gửi dữ liệu Firebase từ máy ảo.
+- Script `scripts/demo-check.ps1` được chạy thành công trong workspace hiện tại: phát hiện cấu hình Android client và web OAuth client; Maps key vẫn là placeholder. Script không xác thực dịch vụ hay thông tin đăng nhập.
+- Chưa kiểm thử trên hai thiết bị với hai tài khoản, chưa xác nhận các luồng multimedia hoặc một cuộc gọi thật.
 
 ## Nhiệm vụ tiếp theo
 
-1. Cấu hình `app/google-services.json` cho dự án Firebase của nhóm, sau đó build lại và chạy ứng dụng; tệp này không có trong workspace hiện tại.
-2. Rà soát và triển khai Firestore/Storage Rules trên Firebase, sau đó kiểm thử upload và đọc bằng hai tài khoản. **Rules hiện tại chưa giới hạn theo thành viên hội thoại**; download URL cũng là liên kết có token, cần được xử lý như dữ liệu nhạy cảm. Không sử dụng cấu hình hiện tại cho dữ liệu riêng tư thực tế.
-3. Kiểm thử hai thiết bị: gửi/nhận ảnh, video, tài liệu và voice; giới hạn kích thước; camera không khả dụng; hủy/từ chối quyền; vị trí gần đúng, GPS tắt; xoay màn hình; mất mạng và thử lại. Kiểm tra tương thích Android và dọn tệp tạm.
-4. Hoàn thiện trạng thái upload theo từng tệp, khôi phục sau khi ứng dụng bị đóng và cơ chế dọn object không còn message nếu ghi Firestore thất bại. Hiện retry chỉ khả dụng khi màn hình tương ứng còn mở; không có hàng đợi gửi bền vững.
-5. Cấu hình Google Maps API key nếu muốn xem bản đồ ngay trong ứng dụng. Cấu hình ZegoCloud theo phương án bảo vệ credential phù hợp, nối lifecycle đăng nhập/đăng xuất và luồng gọi trong chat, rồi kiểm thử cuộc gọi đi/đến trên hai thiết bị.
-6. Bổ sung kiểm thử tự động cho permission, ghi/phát audio, upload, xử lý lỗi và các luồng giao diện; cải thiện thao tác ghi âm và tiến độ phát nếu nhóm cần các tính năng đó.
-
-## Kiểm chứng của đợt này
-
-- Đã chạy độc lập **6 unit test** cho model tin nhắn, phân loại/tên tệp và kiểm tra cấu hình Zego bằng JUnit. Hai kiểu Firebase `Timestamp` và `ServerTimestamp` được thay bằng stub tối thiểu cho bài test model; đây không phải kiểm thử Firebase.
-- Đã phân tích cú pháp các tệp Java thay đổi bằng trình biên dịch JDK; bước này không kiểm tra liên kết dependency hay hành vi Android.
-- Đã biên dịch riêng tài nguyên Android bằng AAPT2 sau khi sửa hai comment XML sai cú pháp trong tài nguyên hồ sơ; chưa thực hiện bước liên kết tài nguyên với toàn bộ dependency.
-- Ngày 07/12, `:app:assembleDebug :app:testDebugUnitTest` đã thành công với **41/41 test pass**. Chưa thử Firebase hoặc thiết bị thật vì workspace chưa có cấu hình Firebase.
+1. Tập dượt [kịch bản demo](Demo_Script.md) với hai tài khoản, hai thiết bị và Firebase của nhóm; thêm tài khoản/thiết bị thứ ba để thử nhóm: chat/reply/thu hồi, kết bạn, ảnh/video/camera/tệp/voice/vị trí, từ chối quyền, mất mạng và xoay màn hình. Ghi rõ lỗi và kết quả thực tế vào bảng trong kịch bản.
+2. So sánh rules mới với dữ liệu, phiên bản app và quy tắc đang chạy, rà soát rồi triển khai có kiểm soát lên dự án demo. Thiết lập Storage–Firestore cross-service nếu được yêu cầu, triển khai index và kiểm thử với tài khoản trong/ngoài hội thoại. Rules chỉ bảo vệ những yêu cầu đi qua SDK; download URL có token là liên kết có thể chia sẻ. Thu hồi tin chưa xóa object hoặc thu hồi URL đã cấp và hiện yêu cầu kết nối mạng.
+3. Tách dữ liệu nhạy cảm như email, số điện thoại và FCM token khỏi hồ sơ mà mọi tài khoản đã đăng nhập có thể đọc; kiểm tra quyền và quy trình di chuyển dữ liệu. Chưa nên dùng cấu hình hiện tại cho dữ liệu riêng tư thực tế.
+4. Thiết lập [cấp token tự động cho demo](Demo_Calls.md) và kiểm thử cuộc gọi trên hai thiết bị. Trước phát hành cần backend cấp/gia hạn token an toàn, xử lý lời mời khi app đóng và các tình huống token hết hạn. Không nhúng server secret vào APK.
+5. Hoàn thiện quản lý thành viên/đổi tên/rời nhóm, backend gửi thông báo FCM, presence đáng tin cậy và những mục UI còn là khung. Kiểm thử đăng nhập Google, email xác thực và khôi phục mật khẩu với tài khoản thử nghiệm.
+6. Thêm hàng đợi upload bền vững khi app đóng, dọn object không còn message nếu ghi Firestore thất bại, thêm test UI/permission và kiểm thử release. Cấu hình Maps API key nếu muốn bản đồ nhúng.
 
 ## Nội dung báo cáo ngắn
 
-**Công việc đã triển khai:** Tích hợp các luồng ảnh/video, chụp ảnh, tệp, tin nhắn thoại và chia sẻ vị trí vào màn hình chat; bổ sung xử lý quyền, nén ảnh, upload, phát/xem và xử lý lỗi cơ bản.
+**Đã triển khai:** Tích hợp chat 1-1 và nhóm cơ bản, trả lời, tương tác và kết bạn; nối ảnh/video, camera, tệp, voice và vị trí; bổ sung đường gọi thử bằng token cho bản debug và Rules theo thành viên.
 
-**Nhiệm vụ tiếp theo:** Cấu hình Firebase và kiểm thử hai thiết bị; củng cố quyền truy cập dữ liệu, xử lý upload sau khi ứng dụng bị đóng; cấu hình và hoàn thiện cuộc gọi ZegoCloud. Các hạng mục multimedia đang ở trạng thái đã triển khai trong code, chờ build và nghiệm thu thực tế.
+**Đã kiểm chứng:** Build debug/release, 51 unit test Android, 5 bài test dịch vụ token demo, 8 bài test Rules trên emulator và kiểm thử ghép nối/tự gia hạn bằng dữ liệu giả trên máy ảo.
+
+**Cần tiếp tục:** Nghiệm thu đa tài khoản trên Firebase thật; rà soát/triển khai rules và bảo vệ dữ liệu; kiểm thử cuộc gọi; hoàn thiện quản lý nhóm, thông báo và các trường hợp lỗi trước khi coi project là hoàn chỉnh.

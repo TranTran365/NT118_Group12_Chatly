@@ -1,5 +1,6 @@
 package com.group12.chatly.ui.contacts;
 
+import android.Manifest;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
@@ -21,22 +22,28 @@ import com.group12.chatly.data.repository.ContactRepository;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.SimpleItemAnimator;
 
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.Contact;
+import com.group12.chatly.data.model.Friendship;
 import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.data.repository.AuthRepository;
-import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.multimedia.call.DemoCallBootstrap;
 import com.group12.chatly.ui.chat.ChatActivity;
 import com.group12.chatly.ui.chat.NewChatActivity;
-import com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton;
+import com.group12.chatly.viewmodel.ContactViewModel;
+import com.group12.chatly.utils.PermissionHelper;
+import com.google.firebase.firestore.ListenerRegistration;
 
 import java.text.Collator;
 import java.text.Normalizer;
@@ -44,6 +51,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 
 public class ContactsFragment extends Fragment implements ContactActionsDialogFragment.Listener {
 
@@ -64,12 +73,48 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
     private ContactsAdapter contactsAdapter;
     private ContactsOnlineAdapter onlineAdapter;
+    private ContactViewModel contactViewModel;
+    private ListenerRegistration pendingRequestsListener;
+    private final List<Friendship> pendingRequests = new ArrayList<>();
+    private Contact pendingCallContact;
+    private boolean pendingCallVideo;
+    private ActivityResultLauncher<String[]> callPermissionLauncher;
 
     private final List<Contact> allContacts = new ArrayList<>();
     private final List<Contact> onlineContactsList = new ArrayList<>();
 
     public ContactsFragment() {
         super(R.layout.fragment_contacts);
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingCallContact = (Contact) savedInstanceState.getSerializable("pending_call_contact");
+            pendingCallVideo = savedInstanceState.getBoolean("pending_call_video");
+        }
+        callPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+            Contact contact = pendingCallContact;
+            boolean video = pendingCallVideo;
+            pendingCallContact = null;
+            if (contact == null || !isAdded()) return;
+            if (PermissionHelper.hasAudioPermission(requireContext())
+                    && (!video || PermissionHelper.hasCameraPermission(requireContext()))) {
+                placeZegoCall(contact, video);
+            } else {
+                Toast.makeText(requireContext(), R.string.chat_media_call_permission, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingCallContact != null) {
+            outState.putSerializable("pending_call_contact", pendingCallContact);
+            outState.putBoolean("pending_call_video", pendingCallVideo);
+        }
     }
 
     @Override
@@ -87,13 +132,14 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         btnAddFriend = view.findViewById(R.id.btnAddFriend);
         tvContactsTagline = view.findViewById(R.id.tvContactsTagline);
 
-        view.findViewById(R.id.btnEmptyAddFriend).setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), NewChatActivity.class)));
+        view.findViewById(R.id.btnEmptyAddFriend).setOnClickListener(v -> showFriendMenu());
+        btnAddFriend.setOnClickListener(v -> showFriendMenu());
         view.findViewById(R.id.btnEmptyInvite).setOnClickListener(v -> inviteFriends());
 
         // Ẩn các banner chưa có nguồn dữ liệu thật (Requests)
         View layoutRequestsBanner = view.findViewById(R.id.layoutRequestsBanner);
         if (layoutRequestsBanner != null) layoutRequestsBanner.setVisibility(View.GONE);
+        if (layoutRequestsBanner != null) layoutRequestsBanner.setOnClickListener(v -> showPendingRequests());
 
         View tvRequestsBadge = view.findViewById(R.id.tvContactsRequestsBadge);
         if (tvRequestsBadge != null) tvRequestsBadge.setVisibility(View.GONE);
@@ -105,7 +151,7 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         setupFilterTabs(view);
         setupSearch();
 
-        loadContactsData();
+        observeFriendships();
         selectFilter(selectedFilter);
     }
 
@@ -201,8 +247,7 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         ContactRepository.getInstance().removeFriendship(friendshipId, new AuthCallback<Void>() {
             @Override
             public void onSuccess(Void result) {
-                if (!isAdded()) return;
-                loadContactsData();   // load lại danh sách
+                if (isAdded()) Toast.makeText(requireContext(), R.string.friend_removed, Toast.LENGTH_SHORT).show();
             }
 
             @Override
@@ -216,16 +261,28 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
     private void startZegoCall(Contact contact, boolean isVideo) {
         if (contact == null || TextUtils.isEmpty(contact.getUserId()) || getContext() == null) return;
         if (!ZegoCallHelper.isInitialized()) {
+            DemoCallBootstrap.requestNow();
             Toast.makeText(requireContext(), R.string.chat_media_call_unavailable, Toast.LENGTH_SHORT).show();
             return;
         }
-        ZegoSendCallInvitationButton button = new ZegoSendCallInvitationButton(requireContext());
-        if (isVideo) {
-            ZegoCallHelper.setupVideoCallButton(button, contact.getUserId(), contact.getDisplayName());
+        if (PermissionHelper.hasAudioPermission(requireContext())
+                && (!isVideo || PermissionHelper.hasCameraPermission(requireContext()))) {
+            placeZegoCall(contact, isVideo);
         } else {
-            ZegoCallHelper.setupVoiceCallButton(button, contact.getUserId(), contact.getDisplayName());
+            pendingCallContact = contact;
+            pendingCallVideo = isVideo;
+            callPermissionLauncher.launch(isVideo
+                    ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}
+                    : new String[]{Manifest.permission.RECORD_AUDIO});
         }
-        button.performClick();
+    }
+
+    private void placeZegoCall(Contact contact, boolean video) {
+        boolean sent = ZegoCallHelper.startCall(requireActivity(), contact.getUserId(), contact.getDisplayName(), video,
+                () -> {
+                    if (isAdded()) Toast.makeText(requireContext(), R.string.chat_media_call_failed, Toast.LENGTH_LONG).show();
+                });
+        if (!sent) Toast.makeText(requireContext(), R.string.chat_media_call_failed, Toast.LENGTH_LONG).show();
     }
 
     private void openChat(Contact contact) {
@@ -265,62 +322,145 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
         });
     }
 
-    private void loadContactsData() {
+    private void observeFriendships() {
         String myUid = AuthRepository.getInstance().getCurrentUserId();
-        ChatRepository.getInstance().getAllUsers(new AuthCallback<List<User>>() {
-            @Override
-            public void onSuccess(List<User> users) {
-                allContacts.clear();
-                onlineContactsList.clear();
-
-                List<Contact> rawContacts = new ArrayList<>();
-                for (User user : users) {
-                    String uid = user.getUserId();
-                    if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
-
-                    String name = TextUtils.isEmpty(user.getDisplayName())
-                            ? getString(R.string.chats_unknown_user) : user.getDisplayName();
-                    String statusText = user.isOnline()
-                            ? "online"
-                            : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
-
-                    Contact contact = new Contact(
-                            uid, name, statusText, user.isOnline(),
-                            user.getAvatarUrl(), getGroupLetter(name), false
-                    );
-                    rawContacts.add(contact);
-                    if (user.isOnline()) {
-                        onlineContactsList.add(contact);
-                    }
-                }
-
-                // Sắp xếp theo tên (dùng Collator tiếng Việt)
-                Collator collator = Collator.getInstance(new Locale("vi", "VN"));
-                Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
-
-                allContacts.addAll(rawContacts);
-                setEmptyState(allContacts.isEmpty());
-
-                updateOnlineHeader();
-
-                if (onlineAdapter != null) {
-                    onlineAdapter.setOnlineContacts(onlineContactsList);
-                }
-
-                filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
-            }
-
-            @Override
-            public void onFailure(String errorMessage) {
-                allContacts.clear();
-                onlineContactsList.clear();
-                updateOnlineHeader();
-                if (contactsAdapter != null) {
-                    contactsAdapter.setContacts(new ArrayList<>());
-                }
-                setEmptyState(true);
+        if (myUid == null) return;
+        contactViewModel = new ViewModelProvider(this).get(ContactViewModel.class);
+        contactViewModel.getFriendsListState().observe(getViewLifecycleOwner(), state -> {
+            if (state == null) return;
+            if (state.isSuccess() && state.getData() != null) {
+                renderContacts(state.getData());
+            } else if (state.isError() && isAdded()) {
+                Toast.makeText(requireContext(), state.getErrorMessage(), Toast.LENGTH_LONG).show();
             }
         });
+        contactViewModel.startListeningToFriends();
+        pendingRequestsListener = ContactRepository.getInstance().listenPendingReceivedRequests(myUid,
+                new AuthCallback<List<Friendship>>() {
+                    @Override public void onSuccess(List<Friendship> requests) {
+                        if (!isAdded() || getView() == null) return;
+                        pendingRequests.clear();
+                        pendingRequests.addAll(requests);
+                        updateRequestBadge();
+                    }
+                    @Override public void onFailure(String error) {
+                        if (isAdded() && getView() != null) {
+                            Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+    }
+
+    private void renderContacts(List<User> users) {
+        String myUid = AuthRepository.getInstance().getCurrentUserId();
+        allContacts.clear();
+        onlineContactsList.clear();
+
+        List<Contact> rawContacts = new ArrayList<>();
+        for (User user : users) {
+            String uid = user.getUserId();
+            if (TextUtils.isEmpty(uid) || uid.equals(myUid)) continue;
+            String name = TextUtils.isEmpty(user.getDisplayName())
+                    ? getString(R.string.chats_unknown_user) : user.getDisplayName();
+            String statusText = user.isOnline()
+                    ? "online" : (!TextUtils.isEmpty(user.getBio()) ? user.getBio() : "offline");
+            Contact contact = new Contact(uid, name, statusText, user.isOnline(),
+                    user.getAvatarUrl(), getGroupLetter(name), false);
+            rawContacts.add(contact);
+            if (user.isOnline()) onlineContactsList.add(contact);
+        }
+
+        Collator collator = Collator.getInstance(new Locale("vi", "VN"));
+        Collections.sort(rawContacts, (c1, c2) -> collator.compare(c1.getDisplayName(), c2.getDisplayName()));
+        allContacts.addAll(rawContacts);
+        setEmptyState(allContacts.isEmpty());
+        updateOnlineHeader();
+        if (onlineAdapter != null) onlineAdapter.setOnlineContacts(onlineContactsList);
+        filterData(etContactsSearch != null ? etContactsSearch.getText().toString() : "");
+    }
+
+    private void showFriendMenu() {
+        String[] options = {getString(R.string.find_friends_title),
+                getString(R.string.friend_requests_count, pendingRequests.size())};
+        new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.contacts_add_friend)
+                .setItems(options, (dialog, index) -> {
+                    if (index == 0) {
+                        Intent intent = new Intent(requireContext(), NewChatActivity.class);
+                        intent.putExtra(NewChatActivity.EXTRA_FIND_FRIENDS, true);
+                        startActivity(intent);
+                    } else {
+                        showPendingRequests();
+                    }
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void updateRequestBadge() {
+        View root = getView();
+        if (root == null) return;
+        int count = pendingRequests.size();
+        View banner = root.findViewById(R.id.layoutRequestsBanner);
+        if (banner != null) banner.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+        TextView title = root.findViewById(R.id.tvRequestsTitle);
+        if (title != null) title.setText(getString(R.string.contacts_requests_title, count));
+        TextView subtitle = root.findViewById(R.id.tvRequestsSubtitle);
+        if (subtitle != null) subtitle.setText(R.string.friend_requests_tap_to_view);
+    }
+
+    private void showPendingRequests() {
+        if (pendingRequests.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.friend_requests_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<Friendship> requests = new ArrayList<>(pendingRequests);
+        List<String> ids = new ArrayList<>();
+        for (Friendship request : requests) {
+            if (!TextUtils.isEmpty(request.getRequesterId())) ids.add(request.getRequesterId());
+        }
+        ContactRepository.getInstance().getUsersByIds(ids, new AuthCallback<List<User>>() {
+            @Override public void onSuccess(List<User> users) {
+                if (!isAdded() || getView() == null) return;
+                Map<String, String> names = new HashMap<>();
+                for (User user : users) names.put(user.getUserId(), user.getDisplayName());
+                String[] labels = new String[requests.size()];
+                for (int i = 0; i < requests.size(); i++) {
+                    String id = requests.get(i).getRequesterId();
+                    String name = names.get(id);
+                    labels[i] = TextUtils.isEmpty(name) ? getString(R.string.chats_unknown_user) : name;
+                }
+                new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.friend_requests_title)
+                        .setItems(labels, (dialog, index) -> decideFriendRequest(requests.get(index), labels[index]))
+                        .setNegativeButton(R.string.cancel, null).show();
+            }
+            @Override public void onFailure(String error) {
+                if (isAdded() && getView() != null) Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void decideFriendRequest(Friendship request, String name) {
+        String myUid = AuthRepository.getInstance().getCurrentUserId();
+        if (myUid == null || !myUid.equals(request.getReceiverId()) || TextUtils.isEmpty(request.getFriendshipId())) return;
+        new MaterialAlertDialogBuilder(requireContext())
+                .setMessage(getString(R.string.friend_request_received, name))
+                .setPositiveButton(R.string.friend_request_accept, (dialog, which) ->
+                        changeFriendRequest(request.getFriendshipId(), true))
+                .setNegativeButton(R.string.friend_request_decline, (dialog, which) ->
+                        changeFriendRequest(request.getFriendshipId(), false))
+                .setNeutralButton(R.string.cancel, null).show();
+    }
+
+    private void changeFriendRequest(String friendshipId, boolean accept) {
+        AuthCallback<Void> callback = new AuthCallback<Void>() {
+            @Override public void onSuccess(Void unused) {
+                if (isAdded()) Toast.makeText(requireContext(), accept ? R.string.friend_request_accepted
+                        : R.string.friend_request_declined, Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onFailure(String error) {
+                if (isAdded()) Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
+            }
+        };
+        if (accept) ContactRepository.getInstance().acceptFriendRequest(friendshipId, callback);
+        else ContactRepository.getInstance().removeFriendship(friendshipId, callback);
     }
 
     private void setEmptyState(boolean empty) {
@@ -447,6 +587,12 @@ public class ContactsFragment extends Fragment implements ContactActionsDialogFr
 
     @Override
     public void onDestroyView() {
+        if (pendingRequestsListener != null) {
+            pendingRequestsListener.remove();
+            pendingRequestsListener = null;
+        }
+        if (contactViewModel != null) contactViewModel.stopListening();
+        pendingRequests.clear();
         super.onDestroyView();
         tvAlphabetIndex = null;
         filterTabs = null;

@@ -1,0 +1,14 @@
+{
+  "name": "chatly-zego-demo-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-only token broker for Chatly debug demos",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "jsonwebtoken": "9.0.3"
+  }
+}

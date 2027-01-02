@@ -5,7 +5,7 @@
 > **Phụ trách:** Thành viên 3 (**Multimedia Lead**)  
 > **Nền tảng:** Java Android (Min SDK 26 - Target SDK 36), Firebase, ZegoCloud UIKit, Google Maps SDK
 
-> **Trạng thái mới nhất 05/12/2026:** Xem [báo cáo tiến độ multimedia](Multimedia_Progress.md). Các mốc ghi ngày 02/11 bên dưới là ảnh chụp lịch sử và không phản ánh toàn bộ source hiện tại.
+> **Trạng thái mới nhất 14/12/2026:** Xem [báo cáo tiến độ multimedia](Multimedia_Progress.md) và [kịch bản demo](Demo_Script.md). Các mốc lịch sử bên dưới không phản ánh toàn bộ source hiện tại.
 
 ---
 
@@ -17,7 +17,7 @@ Thành viên 3 chịu trách nhiệm toàn bộ các tính năng liên quan đ�
 2. **Hình ảnh & Media:** Đã nối Photo Picker, camera, nén ảnh, upload và viewer vào chat; cần kiểm thử thiết bị.
 3. **Tin nhắn thoại (Voice Message):** Đã nối recorder/player (`.m4a`/`AAC`), upload và message; cần kiểm thử thiết bị.
 4. **Chia sẻ Vị trí (Location Sharing):** Đã nối lấy, xác nhận, gửi và mở tọa độ; cần kiểm thử và cấu hình Maps nếu dùng viewer nội bộ.
-5. **Hệ thống Gọi Audio / Video Call:** Có helper và UI nền **ZegoCloud Call Kit / UIKit**; credential, lifecycle và kiểm thử thực tế còn thiếu.
+5. **Hệ thống Gọi Audio / Video Call:** Đã nối lời mời và dịch vụ token cục bộ tự gia hạn cho bản debug; vẫn cần backend production, nhận cuộc gọi khi app đóng và kiểm thử thực tế.
 6. **Tối ưu hóa & Quản lý Bộ nhớ đệm (Cache Management):** Dọn dẹp tệp ghi âm/ảnh tạm, ngăn ngừa rò rỉ bộ nhớ (Memory Leak) khi gọi video/xem media.
 
 ---

@@ -19,5 +19,20 @@
     <string name="chat_media_location_confirm">Coordinates: %1$s\nEstimated accuracy: %2$d m</string>
     <string name="chat_media_location_send">Share</string>
     <string name="chat_media_no_app">No app is available to open this item.</string>
-    <string name="chat_media_call_unavailable">Calling is not configured yet.</string>
+    <string name="chat_media_call_unavailable">Calling is not configured for this build.</string>
+    <string name="chat_media_call_failed">Could not start the call. Check your token, connection and the other user.</string>
+    <string name="chat_media_call_permission">Allow microphone and, for video, camera access to make a call.</string>
+    <string name="call_demo_configure">Configure test calls</string>
+    <string name="call_demo_title">Test calls (debug only)</string>
+    <string name="call_demo_explanation">Use a short-lived ZEGOCLOUD token for this user ID. It remains only in app memory and is cleared on logout. Never enter the server secret here.\n\nUser ID: %1$s</string>
+    <string name="call_demo_app_id">ZEGOCLOUD App ID</string>
+    <string name="call_demo_token">Temporary token for this user</string>
+    <string name="call_demo_connect">Connect</string>
+    <string name="call_demo_connecting">Call service initialized. Check the connection before testing.</string>
+    <string name="call_demo_invalid">Invalid App ID, token or user ID.</string>
+    <string name="chat_cancel_reply">Cancel reply</string>
+    <string name="chat_reply_preview">Replying to: %1$s</string>
+    <string name="chat_reply_reference">↪ %1$s</string>
+    <string name="chat_reply_unavailable">Original message unavailable</string>
+    <string name="chat_open_failed">Could not open this conversation: %1$s</string>
 </resources>

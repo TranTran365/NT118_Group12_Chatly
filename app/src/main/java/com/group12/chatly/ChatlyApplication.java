@@ -4,6 +4,7 @@ import android.app.Application;
 import android.util.Log;
 
 import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.multimedia.call.DemoCallBootstrap;
 import com.group12.chatly.utils.FileUtils;
 
 /**
@@ -30,6 +31,8 @@ public class ChatlyApplication extends Application {
         } catch (Exception e) {
             Log.w(TAG, "Cache cleanup error on startup: " + e.getMessage());
         }
+
+        DemoCallBootstrap.start(this);
     }
 
     public static ChatlyApplication getInstance() {

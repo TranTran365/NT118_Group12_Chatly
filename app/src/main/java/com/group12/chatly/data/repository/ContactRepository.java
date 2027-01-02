@@ -13,8 +13,10 @@ import com.group12.chatly.data.model.User;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Repository managing contacts, user search, and friendship requests.
@@ -194,11 +196,38 @@ public class ContactRepository {
                     List<Friendship> list = new ArrayList<>();
                     for (DocumentSnapshot doc : querySnapshot.getDocuments()) {
                         Friendship f = doc.toObject(Friendship.class);
-                        if (f != null) list.add(f);
+                        if (f != null) {
+                            f.setFriendshipId(doc.getId());
+                            list.add(f);
+                        }
                     }
                     callback.onSuccess(list);
                 })
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    /** Keeps incoming requests visible even when the current user has no friends yet. */
+    public ListenerRegistration listenPendingReceivedRequests(@NonNull String currentUserId,
+                                                               @NonNull AuthCallback<List<Friendship>> callback) {
+        return firestore.collection(COLLECTION_FRIENDSHIPS)
+                .whereEqualTo("receiverId", currentUserId)
+                .addSnapshotListener((snapshot, error) -> {
+                    if (error != null) {
+                        callback.onFailure(error.getMessage());
+                        return;
+                    }
+                    List<Friendship> requests = new ArrayList<>();
+                    if (snapshot != null) {
+                        for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                            Friendship friendship = doc.toObject(Friendship.class);
+                            if (friendship != null && Friendship.STATUS_PENDING.equals(friendship.getStatus())) {
+                                friendship.setFriendshipId(doc.getId());
+                                requests.add(friendship);
+                            }
+                        }
+                    }
+                    callback.onSuccess(requests);
+                });
     }
 
     /**
@@ -258,20 +287,37 @@ public class ContactRepository {
             return;
         }
 
-        // Firestore 'whereIn' supports up to 30 items
-        List<String> batch = userIds.subList(0, Math.min(userIds.size(), 30));
-        firestore.collection(COLLECTION_USERS)
-                .whereIn("userId", batch)
-                .get()
-                .addOnSuccessListener(querySnapshot -> {
-                    List<User> users = new ArrayList<>();
-                    for (DocumentSnapshot doc : querySnapshot.getDocuments()) {
-                        User u = doc.toObject(User.class);
-                        if (u != null) users.add(u);
-                    }
-                    callback.onSuccess(users);
-                })
-                .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+        List<String> distinctIds = new ArrayList<>(new LinkedHashSet<>(userIds));
+        distinctIds.removeAll(Collections.singleton(null));
+        if (distinctIds.isEmpty()) {
+            callback.onSuccess(Collections.emptyList());
+            return;
+        }
+        int batchCount = (distinctIds.size() + 29) / 30;
+        AtomicInteger remaining = new AtomicInteger(batchCount);
+        AtomicBoolean completed = new AtomicBoolean(false);
+        List<User> users = Collections.synchronizedList(new ArrayList<>());
+        for (int start = 0; start < distinctIds.size(); start += 30) {
+            List<String> batch = new ArrayList<>(distinctIds.subList(start, Math.min(start + 30, distinctIds.size())));
+            firestore.collection(COLLECTION_USERS)
+                    .whereIn("userId", batch)
+                    .get()
+                    .addOnSuccessListener(querySnapshot -> {
+                        if (completed.get()) return;
+                        for (DocumentSnapshot doc : querySnapshot.getDocuments()) {
+                            User user = doc.toObject(User.class);
+                            if (user != null) users.add(user);
+                        }
+                        if (remaining.decrementAndGet() == 0 && completed.compareAndSet(false, true)) {
+                            synchronized (users) {
+                                callback.onSuccess(new ArrayList<>(users));
+                            }
+                        }
+                    })
+                    .addOnFailureListener(e -> {
+                        if (completed.compareAndSet(false, true)) callback.onFailure(e.getMessage());
+                    });
+        }
     }
 }
 

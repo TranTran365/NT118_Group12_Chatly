@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -24,8 +25,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
@@ -45,7 +48,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final int VIEW_TYPE_RECEIVED_LOCATION = 14;
 
     private final String currentUserId;
+    private final boolean groupChat;
     private final List<DisplayItem> displayList = new ArrayList<>();
+    private final Map<String, Message> messagesById = new HashMap<>();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, dd/MM", Locale.getDefault());
 
@@ -64,8 +69,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private OnMessageClickListener listener;
     private OnMediaClickListener mediaClickListener;
 
-    public MessageAdapter(String currentUserId) {
+    public MessageAdapter(String currentUserId, boolean groupChat) {
         this.currentUserId = currentUserId;
+        this.groupChat = groupChat;
     }
 
     public void setOnMessageClickListener(OnMessageClickListener listener) {
@@ -84,7 +90,11 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     public void setMessages(List<Message> newMessages) {
         this.displayList.clear();
+        messagesById.clear();
         if (newMessages != null && !newMessages.isEmpty()) {
+            for (Message msg : newMessages) {
+                if (msg.getMessageId() != null) messagesById.put(msg.getMessageId(), msg);
+            }
             Calendar prevCal = null;
 
             for (Message msg : newMessages) {
@@ -122,6 +132,37 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             }
         }
         notifyDataSetChanged();
+    }
+
+    Message getMessageById(String messageId) {
+        return messagesById.get(messageId);
+    }
+
+    String getReplySummary(android.content.Context context, String messageId) {
+        Message original = messagesById.get(messageId);
+        if (original == null) return context.getString(R.string.chat_reply_unavailable);
+        if (original.isDeleted()) return context.getString(R.string.chat_message_deleted);
+        String type = original.getType();
+        if (Message.TYPE_IMAGE.equals(type)) return context.getString(R.string.chats_preview_photo);
+        if (Message.TYPE_VIDEO.equals(type)) return context.getString(R.string.chats_preview_video);
+        if (Message.TYPE_VOICE.equals(type)) return context.getString(R.string.chats_preview_voice);
+        if (Message.TYPE_FILE.equals(type)) return context.getString(R.string.chats_preview_file);
+        if (Message.TYPE_LOCATION.equals(type)) return context.getString(R.string.chats_preview_location);
+        String content = original.getContent();
+        return content == null || content.trim().isEmpty()
+                ? context.getString(R.string.chat_reply_unavailable) : content.trim();
+    }
+
+    private void bindReplyReference(TextView view, Message message) {
+        if (view == null) return;
+        String originalId = message.getReplyToMessageId();
+        if (message.isDeleted() || originalId == null || originalId.isEmpty()) {
+            view.setVisibility(View.GONE);
+        } else {
+            view.setText(view.getContext().getString(R.string.chat_reply_reference,
+                    getReplySummary(view.getContext(), originalId)));
+            view.setVisibility(View.VISIBLE);
+        }
     }
 
     public void setOtherReadAtMillis(long millis) {
@@ -188,6 +229,22 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         if (holder instanceof TypingViewHolder) return;
 
         DisplayItem item = displayList.get(position);
+
+        if (groupChat && item.message != null && !currentUserId.equals(item.message.getSenderId())
+                && holder.itemView instanceof LinearLayout) {
+            LinearLayout root = (LinearLayout) holder.itemView;
+            TextView sender = (TextView) root.getTag(R.id.group_sender_tag);
+            if (sender == null) {
+                sender = new TextView(root.getContext());
+                sender.setTextColor(ContextCompat.getColor(root.getContext(), R.color.surface_deep));
+                sender.setTextSize(12);
+                root.addView(sender, 0);
+                root.setTag(R.id.group_sender_tag, sender);
+            }
+            String name = item.message.getSenderName();
+            if (name == null || name.trim().isEmpty()) name = item.message.getSenderId();
+            sender.setText(name == null ? root.getContext().getString(R.string.chats_unknown_user) : name);
+        }
 
         if (holder instanceof DateHeaderViewHolder) {
             ((DateHeaderViewHolder) holder).tvDateHeader.setText(item.dateText);
@@ -305,6 +362,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         } else if (holder instanceof SentViewHolder) {
             Message msg = item.message;
             SentViewHolder sent = (SentViewHolder) holder;
+            bindReplyReference(sent.tvReply, msg);
             if (msg.isDeleted()) {
                 sent.tvContent.setText(R.string.chat_message_deleted);
                 sent.tvContent.setAlpha(0.6f);
@@ -319,6 +377,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         } else if (holder instanceof ReceivedViewHolder) {
             Message msg = item.message;
             ReceivedViewHolder recv = (ReceivedViewHolder) holder;
+            bindReplyReference(recv.tvReply, msg);
             if (msg.isDeleted()) {
                 recv.tvContent.setText(R.string.chat_message_deleted);
                 recv.tvContent.setAlpha(0.6f);
@@ -576,13 +635,14 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     static class SentViewHolder extends RecyclerView.ViewHolder {
         View llBubble;
-        TextView tvContent, tvTime, tvReaction;
+        TextView tvContent, tvTime, tvReaction, tvReply;
         ImageView imgStatus;
 
         SentViewHolder(@NonNull View itemView) {
             super(itemView);
             llBubble = itemView.findViewById(R.id.ll_bubble);
             tvContent = itemView.findViewById(R.id.tvMessageContent);
+            tvReply = itemView.findViewById(R.id.tvReplyReference);
             tvTime = itemView.findViewById(R.id.tvMessageTime);
             tvReaction = itemView.findViewById(R.id.tvReaction);
             imgStatus = itemView.findViewById(R.id.imgStatus);
@@ -591,12 +651,13 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     static class ReceivedViewHolder extends RecyclerView.ViewHolder {
         View llBubble;
-        TextView tvContent, tvTime, tvReaction;
+        TextView tvContent, tvTime, tvReaction, tvReply;
 
         ReceivedViewHolder(@NonNull View itemView) {
             super(itemView);
             llBubble = itemView.findViewById(R.id.ll_bubble);
             tvContent = itemView.findViewById(R.id.tvMessageContent);
+            tvReply = itemView.findViewById(R.id.tvReplyReference);
             tvTime = itemView.findViewById(R.id.tvMessageTime);
             tvReaction = itemView.findViewById(R.id.tvReaction);
         }

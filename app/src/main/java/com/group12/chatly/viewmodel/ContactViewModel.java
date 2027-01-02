@@ -35,6 +35,7 @@ public class ContactViewModel extends ViewModel {
     private ListenerRegistration receiverListener;
     private final List<Friendship> cachedRequesterFriendships = new ArrayList<>();
     private final List<Friendship> cachedReceiverFriendships = new ArrayList<>();
+    private long friendsLoadVersion;
 
     public ContactViewModel() {
         this(ContactRepository.getInstance(), AuthRepository.getInstance());
@@ -175,6 +176,8 @@ public class ContactViewModel extends ViewModel {
         if (currentUid == null) return;
 
         stopListening();
+        cachedRequesterFriendships.clear();
+        cachedReceiverFriendships.clear();
         friendsListState.setValue(AuthState.loading());
 
         requesterListener = contactRepository.listenAcceptedAsRequester(currentUid, new AuthCallback<List<Friendship>>() {
@@ -207,6 +210,7 @@ public class ContactViewModel extends ViewModel {
     }
 
     private void combineAndFetchFriendProfiles(String currentUid) {
+        long version = ++friendsLoadVersion;
         Set<String> friendIds = new HashSet<>();
         for (Friendship f : cachedRequesterFriendships) {
             friendIds.add(f.getReceiverId());
@@ -224,17 +228,18 @@ public class ContactViewModel extends ViewModel {
         contactRepository.getUsersByIds(new ArrayList<>(friendIds), new AuthCallback<List<User>>() {
             @Override
             public void onSuccess(List<User> result) {
-                friendsListState.setValue(AuthState.success(result));
+                if (version == friendsLoadVersion) friendsListState.setValue(AuthState.success(result));
             }
 
             @Override
             public void onFailure(String errorMessage) {
-                friendsListState.setValue(AuthState.error(errorMessage));
+                if (version == friendsLoadVersion) friendsListState.setValue(AuthState.error(errorMessage));
             }
         });
     }
 
     public void stopListening() {
+        friendsLoadVersion++;
         if (requesterListener != null) {
             requesterListener.remove();
             requesterListener = null;

@@ -119,6 +119,7 @@ public class ChatsViewModel extends AndroidViewModel {
      */
     private void updateTyping(List<Chat> chats) {
         for (Chat chat : chats) {
+            if (Chat.TYPE_GROUP.equals(chat.getType())) continue;
             String otherId = chat.otherMemberId(myUid);
             if (otherId == null) continue;
 
@@ -166,6 +167,10 @@ public class ChatsViewModel extends AndroidViewModel {
         boolean waiting = false;
 
         for (Chat chat : latestChats) {
+            if (Chat.TYPE_GROUP.equals(chat.getType())) {
+                result.add(toItem(chat, null, null));
+                continue;
+            }
             String otherId = chat.otherMemberId(myUid);
             if (otherId == null) continue;
 
@@ -238,7 +243,8 @@ public class ChatsViewModel extends AndroidViewModel {
     private ChatItem toItem(Chat chat, String otherId, User other) {
         Application app = getApplication();
 
-        String name = other.getDisplayName();
+        boolean group = Chat.TYPE_GROUP.equals(chat.getType());
+        String name = group ? chat.getName() : other.getDisplayName();
         if (TextUtils.isEmpty(name)) {
             name = app.getString(R.string.chats_unknown_user);
         }
@@ -260,6 +266,8 @@ public class ChatsViewModel extends AndroidViewModel {
                 text = app.getString(R.string.chats_preview_file);
             } else if (Message.TYPE_LOCATION.equals(type)) {
                 text = app.getString(R.string.chats_preview_location);
+            } else if ("DELETED".equals(type)) {
+                text = app.getString(R.string.chat_message_deleted);
             }
 
             preview = text;
@@ -274,9 +282,9 @@ public class ChatsViewModel extends AndroidViewModel {
             time = chat.getUpdatedAt().toDate().getTime();
         }
 
-        return new ChatItem(chat.getChatId(), otherId, name, other.getAvatarUrl(),
+        return new ChatItem(chat.getChatId(), otherId, name, group ? chat.getAvatarUrl() : other.getAvatarUrl(),
                 preview, time, chat.unreadFor(myUid),
-                Chat.TYPE_GROUP.equals(chat.getType()),
+                group,
                 typingChats.contains(chat.getChatId()));
     }
 

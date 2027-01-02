@@ -3,12 +3,16 @@ package com.group12.chatly.ui.profile;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,6 +36,7 @@ import com.group12.chatly.R;
 import com.group12.chatly.data.model.User;
 import com.group12.chatly.data.repository.AuthCallback;
 import com.group12.chatly.multimedia.MediaPickerHelper;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
 import com.group12.chatly.ui.welcome.WelcomeActivity;
 import com.group12.chatly.viewmodel.ProfileViewModel;
 
@@ -155,6 +160,56 @@ public class ProfileFragment extends Fragment {
             // TODO: mở màn Privacy & security
         });
         root.findViewById(R.id.row_logout).setOnClickListener(v -> showLogoutDialog());
+        View testCalls = root.findViewById(R.id.row_test_calls);
+        boolean debug = (requireContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        testCalls.setVisibility(debug ? View.VISIBLE : View.GONE);
+        testCalls.setOnClickListener(v -> showTestCallConfiguration());
+    }
+
+    private void showTestCallConfiguration() {
+        com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) return;
+        LinearLayout content = new LinearLayout(requireContext());
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, 0, padding, 0);
+
+        TextView explanation = new TextView(requireContext());
+        explanation.setText(getString(R.string.call_demo_explanation, user.getUid()));
+        content.addView(explanation);
+        EditText appIdInput = new EditText(requireContext());
+        appIdInput.setHint(R.string.call_demo_app_id);
+        appIdInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        content.addView(appIdInput);
+        EditText tokenInput = new EditText(requireContext());
+        tokenInput.setHint(R.string.call_demo_token);
+        tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        tokenInput.setSaveEnabled(false);
+        tokenInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        content.addView(tokenInput);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.call_demo_title).setView(content)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.call_demo_connect, (d, which) -> {
+                    String token = tokenInput.getText().toString().trim();
+                    tokenInput.getText().clear();
+                    long appId;
+                    try {
+                        appId = Long.parseLong(appIdInput.getText().toString().trim());
+                    } catch (NumberFormatException e) {
+                        Toast.makeText(requireContext(), R.string.call_demo_invalid, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String name = user.getDisplayName();
+                    if (name == null || name.trim().isEmpty()) name = "Chatly user";
+                    boolean initialized = ZegoCallHelper.initWithToken(requireActivity().getApplication(),
+                            appId, token, user.getUid(), name);
+                    Toast.makeText(requireContext(), initialized ? R.string.call_demo_connecting
+                            : R.string.call_demo_invalid, Toast.LENGTH_LONG).show();
+                }).create();
+        dialog.setOnDismissListener(d -> tokenInput.getText().clear());
+        dialog.show();
     }
 
     private void showChangePhotoSheet() {

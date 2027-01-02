@@ -11,6 +11,8 @@ import com.google.firebase.auth.UserProfileChangeRequest;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.group12.chatly.data.model.User;
+import com.group12.chatly.multimedia.call.ZegoCallHelper;
+import com.group12.chatly.multimedia.call.ZegoConfig;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -427,6 +429,8 @@ public class AuthRepository {
      */
     public void logout() {
         updateOnlineStatus(false);
+        ZegoCallHelper.uninitZegoCallService();
+        ZegoConfig.resetToDefault();
         firebaseAuth.signOut();
     }
 

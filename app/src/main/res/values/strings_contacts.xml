@@ -36,4 +36,13 @@
     <string name="contacts_empty_btn_add">add your first friend</string>
     <string name="contacts_empty_btn_invite">invite friends</string>
     <string name="contacts_invite_text">Join me on Chatly, it\'s where my people hang out!</string>
+    <string name="friend_requests_count">Friend requests (%1$d)</string>
+    <string name="friend_requests_title">Friend requests</string>
+    <string name="friend_requests_empty">No pending friend requests.</string>
+    <string name="friend_requests_tap_to_view">Tap to review requests</string>
+    <string name="friend_request_received">%1$s sent you a friend request.</string>
+    <string name="friend_request_accept">Accept</string>
+    <string name="friend_request_decline">Decline</string>
+    <string name="friend_request_declined">Friend request declined.</string>
+    <string name="friend_removed">Friend removed.</string>
 </resources>

@@ -431,6 +431,19 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <TextView
+                android:id="@+id/row_test_calls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="16dp"
+                android:text="@string/call_demo_configure"
+                android:textColor="@color/surface_deep"
+                android:visibility="gone" />
+
             <!-- Log out -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Chatly.Profile.Card"

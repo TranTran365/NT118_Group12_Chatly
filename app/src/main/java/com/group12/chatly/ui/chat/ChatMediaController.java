@@ -18,7 +18,6 @@ import androidx.appcompat.app.AlertDialog;
 import com.group12.chatly.R;
 import com.group12.chatly.data.model.Message;
 import com.group12.chatly.data.repository.AuthCallback;
-import com.group12.chatly.data.repository.ChatRepository;
 import com.group12.chatly.data.repository.StorageCallback;
 import com.group12.chatly.data.repository.StorageRepository;
 import com.group12.chatly.multimedia.MediaPickerHelper;
@@ -50,7 +49,6 @@ final class ChatMediaController {
     private final String chatId;
     private final String senderId;
     private final String receiverId;
-    private final ChatRepository chatRepository;
     private final StorageRepository storageRepository;
     private final MessageAdapter adapter;
     private final ExecutorService mediaExecutor = Executors.newSingleThreadExecutor();
@@ -68,12 +66,11 @@ final class ChatMediaController {
     private Uri pendingCameraUri;
 
     ChatMediaController(ChatActivity activity, Bundle savedState, String chatId, String senderId,
-                        String receiverId, ChatRepository chatRepository, MessageAdapter adapter) {
+                        String receiverId, MessageAdapter adapter) {
         this.activity = activity;
         this.chatId = chatId;
         this.senderId = senderId;
         this.receiverId = receiverId;
-        this.chatRepository = chatRepository;
         this.storageRepository = StorageRepository.getInstance();
         this.adapter = adapter;
         this.recordingCard = activity.findViewById(R.id.layoutVoiceLockedCard);
@@ -275,7 +272,7 @@ final class ChatMediaController {
     }
 
     private void sendUploadedMessage(Message message) {
-        chatRepository.sendMessage(chatId, receiverId, message, new AuthCallback<Void>() {
+        activity.sendChatMessage(message, new AuthCallback<Void>() {
             @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
             @Override public void onFailure(String error) {
                 // If the user cancels, a trusted cleanup job must remove the orphaned object.
@@ -380,7 +377,7 @@ final class ChatMediaController {
                             meta.put("longitude", longitude);
                             meta.put("accuracy", (double) accuracy);
                             meta.put("address", coordinates);
-                            chatRepository.sendMessage(chatId, receiverId,
+                            activity.sendChatMessage(
                                     newMessage(Message.TYPE_LOCATION, coordinates, meta), new AuthCallback<Void>() {
                                         @Override public void onSuccess(Void unused) { showMessage(R.string.chat_media_sent); }
                                         @Override public void onFailure(String error) { showMessage(R.string.chat_media_send_failed); }

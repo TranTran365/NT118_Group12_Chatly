@@ -4,4 +4,17 @@
     <string name="new_chat_search_hint">find your people</string>
     <string name="new_chat_empty">No one here yet. Ask a friend to sign up!</string>
     <string name="new_chat_no_match">no one matches that</string>
+    <string name="find_friends_title">find friends</string>
+    <string name="friend_request_confirm">Send a friend request to %1$s?</string>
+    <string name="friend_request_send">Send request</string>
+    <string name="friend_request_sent">Friend request sent.</string>
+    <string name="friend_request_accepted">Friend request accepted.</string>
+    <string name="group_create">Create a group</string>
+    <string name="group_choose_members">Choose at least two other people</string>
+    <string name="group_members_required">Choose 2–29 people.</string>
+    <string name="group_name_title">Name your group</string>
+    <string name="group_name_hint">Group name</string>
+    <string name="group_name_required">Enter a group name.</string>
+    <string name="group_member_count">%1$d members</string>
+    <string name="chat_group_not_ready">The conversation is not ready.</string>
 </resources>

@@ -34,6 +34,8 @@ import java.util.Locale;
 public class MessageActionsDialogFragment extends DialogFragment {
 
     public static final String TAG = "MessageActionsDialogFragment";
+    public static final String REPLY_RESULT = "message_reply";
+    public static final String REPLY_MESSAGE_ID = "message_id";
 
     private static final String ARG_CHAT_ID = "arg_chat_id";
     private static final String ARG_CURRENT_USER_ID = "arg_current_user_id";
@@ -148,7 +150,9 @@ public class MessageActionsDialogFragment extends DialogFragment {
         actionDelete.setOnClickListener(v -> deleteMessage());
 
         view.findViewById(R.id.action_reply).setOnClickListener(v -> {
-            Toast.makeText(requireContext(), "Reply (coming soon)", Toast.LENGTH_SHORT).show();
+            Bundle result = new Bundle();
+            result.putString(REPLY_MESSAGE_ID, messageId);
+            getParentFragmentManager().setFragmentResult(REPLY_RESULT, result);
             dismiss();
         });
     }

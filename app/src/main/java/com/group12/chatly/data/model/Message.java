@@ -35,6 +35,8 @@ public class Message implements Serializable {
     // Thêm từ #23
     private Map<String, String> reactions = new HashMap<>(); // userId -> emoji
     private String caption;
+    // Store only a reference: a recalled message must not remain quoted in later replies.
+    private String replyToMessageId;
 
     public Message() {
     }
@@ -104,4 +106,6 @@ public class Message implements Serializable {
     public void setReactions(Map<String, String> reactions) { this.reactions = reactions; }
     public String getCaption() { return caption; }
     public void setCaption(String caption) { this.caption = caption; }
+    public String getReplyToMessageId() { return replyToMessageId; }
+    public void setReplyToMessageId(String replyToMessageId) { this.replyToMessageId = replyToMessageId; }
 }

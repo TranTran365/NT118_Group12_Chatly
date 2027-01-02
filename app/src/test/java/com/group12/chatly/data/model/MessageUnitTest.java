@@ -11,6 +11,16 @@ import static org.junit.Assert.assertTrue;
 public class MessageUnitTest {
 
     @Test
+    public void replyStoresReferenceWithoutCopyingOriginalContent() {
+        Message reply = Message.newText("sender", "", "", "I agree");
+        reply.setReplyToMessageId("original-id");
+        assertEquals("original-id", reply.getReplyToMessageId());
+        assertEquals("I agree", reply.getContent());
+        reply.setReplyToMessageId(null);
+        assertNull(reply.getReplyToMessageId());
+    }
+
+    @Test
     public void attachmentKeepsMetadataAndUsesServerTimestamp() {
         java.util.Map<String, Object> metadata = new java.util.HashMap<>();
         metadata.put("duration", 12L);

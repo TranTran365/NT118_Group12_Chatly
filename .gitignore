@@ -1,6 +1,10 @@
 *.iml
 .gradle
 /.gradle-user/
+**/node_modules/
+firebase-debug.log
+firestore-debug.log
+storage-debug.log
 /local.properties
 /.idea/caches
 /.idea/libraries

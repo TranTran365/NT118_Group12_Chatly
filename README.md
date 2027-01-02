@@ -18,12 +18,12 @@
 
 ## 2. Tiến độ thực tế
 
-> Cập nhật: 07/12/2026. Trạng thái phản ánh mã nguồn hiện có; chi tiết và giới hạn kiểm thử multimedia ở [báo cáo tiến độ](docs/Multimedia_Progress.md).
+> Cập nhật: 14/12/2026. Trạng thái phản ánh mã nguồn hiện có; xem [báo cáo tiến độ](docs/Multimedia_Progress.md) và [kịch bản demo](docs/Demo_Script.md).
 
 | Trạng thái | Ý nghĩa |
 | :--- | :--- |
-| ✅ Hoàn thành | Đã có mã nguồn và đã được kiểm thử/build ở mức hiện tại. |
-| 🟡 Có khung/helper | Đã có lớp hỗ trợ hoặc UI nền, nhưng chưa nối thành luồng người dùng hoàn chỉnh. |
+| ✅ Đã kiểm chứng cục bộ | Đã build hoặc kiểm thử tự động ở phạm vi được nêu; không đồng nghĩa đã nghiệm thu trên Firebase thật. |
+| 🟡 Cần nghiệm thu | Đã có source hoặc một phần luồng người dùng; vẫn cần cấu hình hoặc kiểm thử thực tế. |
 | ⏳ Chưa triển khai | Chưa có implementation tương ứng trong mã nguồn chính. |
 
 | Hạng mục | Trạng thái | Ghi chú |
@@ -34,11 +34,11 @@
 | Ảnh, video, camera và tệp trong chat | 🟡 | Đã nối chọn/chụp, upload Storage, gửi message và mở nội dung; chưa kiểm thử end-to-end trên thiết bị. |
 | Tin nhắn thoại | 🟡 | Đã nối ghi, hủy, gửi và phát; chưa kiểm thử phần cứng và mạng thực tế. |
 | Chia sẻ vị trí | 🟡 | Đã nối xin quyền, xác nhận tọa độ, gửi và mở bản đồ; Maps API key vẫn là placeholder. |
-| ZegoCloud call | 🟡 | Có helper và UI nền, nhưng credential/lifecycle chưa được cấu hình và chưa có cuộc gọi thực tế. |
-| Chat 1-1 realtime và danh bạ | 🟡 | Có model, repository và màn hình; cần kiểm thử tích hợp. Group chat chưa hoàn thiện. |
-| Firebase Storage, FCM, bảo mật hội thoại | 🟡 | Có code Storage và FCM; cần triển khai rules, kiểm thử và giới hạn quyền theo thành viên hội thoại. |
+| ZegoCloud call | 🟡 | Đã nối lời mời và cấp/gia hạn token tự động từ dịch vụ cục bộ cho bản debug; chưa kiểm thử cuộc gọi thật, chưa có backend cấp token production. |
+| Chat 1-1, chat nhóm và danh bạ | 🟡 | Có nhắn tin, reply, reaction, thu hồi, kết bạn và tạo nhóm; cần kiểm thử đa thiết bị. Quản lý thành viên nhóm chưa có UI. |
+| Firebase Storage, FCM, bảo mật hội thoại | 🟡 | Có rules theo thành viên và kiểm thử emulator; chưa triển khai rules lên Firebase của nhóm. FCM chưa có luồng gửi đầu cuối. |
 
-Debug APK đã build thành công và **41/41 unit test** đã pass. Bản build này chưa có `app/google-services.json`, vì vậy chưa thể xác nhận các luồng Firebase hoặc multimedia trên thiết bị.
+Debug và release APK đã build, **51/51 unit test Android** và **5/5 bài test dịch vụ token demo** pass; **8/8 bài kiểm thử Rules** pass trên Firebase Emulator. Máy ảo đã thử ghép nối và tự xin/gia hạn token bằng Firebase Auth Emulator và dữ liệu giả. Các luồng Firebase thật, multimedia và gọi đa thiết bị chưa được nghiệm thu. Lần build này dùng cấu hình Firebase cục bộ, không đưa tệp cấu hình vào Git.
 
 ---
 
@@ -47,13 +47,13 @@ Debug APK đã build thành công và **41/41 unit test** đã pass. Bản build
 | Phân hệ | Tính năng | Mô tả chi tiết |
 | :--- | :--- | :--- |
 | **Cốt lõi (Core)** | Xác thực & Hồ sơ | ✅ Đăng ký, đăng nhập, đăng xuất và đọc profile; source có luồng upload avatar. |
-| | Danh bạ & Kết bạn | 🟡 Có màn hình và repository; cần kiểm thử tích hợp. |
+| | Danh bạ & Kết bạn | 🟡 Có tìm bạn, gửi và xử lý lời mời; cần kiểm thử tích hợp. |
 | | Chat 1-1 Thời gian thực | 🟡 Có ChatActivity, message repository và listener; cần kiểm thử hai thiết bị. |
 | **Đa phương tiện (Multimedia)** | Chia sẻ Media | 🟡 Đã nối chọn/chụp, upload, gửi và xem; cần kiểm thử thực tế. |
 | | Tin nhắn thoại (Voice) | 🟡 Đã nối ghi âm, upload, gửi và phát; cần kiểm thử thực tế. |
 | | Chia sẻ vị trí | 🟡 Đã nối lấy, xác nhận, gửi và mở tọa độ; cần kiểm thử thực tế. |
-| **Nâng cao (Advanced)** | Trò chuyện nhóm (Group Chat) | ⏳ Chưa triển khai. |
-| | Gọi thoại & Video Call | 🟡 Có Zego helper và UI nền; chưa cấu hình credential thật và chưa hoàn tất tích hợp gọi. |
+| **Nâng cao (Advanced)** | Trò chuyện nhóm (Group Chat) | 🟡 Đã nối tạo nhóm 3–30 thành viên và gửi tin/nội dung nhóm; chưa kiểm thử đa thiết bị, chưa có quản lý thành viên. |
+| | Gọi thoại & Video Call | 🟡 Có đường gọi thử với token riêng của từng người dùng trên bản debug; chưa nghiệm thu cuộc gọi. |
 | | Bảo mật & Riêng tư | ⏳ Chưa triển khai PIN/biometric. |
 | | Thông báo đẩy (FCM) | 🟡 Có service và đồng bộ token; chưa xác nhận thông báo đầu cuối. |
 
@@ -142,6 +142,24 @@ NT118_Group12_Chatly/
    * Chọn thiết bị máy ảo (Emulator) hoặc cắm thiết bị thật (bật USB Debugging).
    * Nhấn nút **Run (Shift + F10)** để build và cài đặt ứng dụng.
 
+### Kiểm tra trước khi demo
+
+```powershell
+.\scripts\demo-check.ps1
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --no-configuration-cache
+```
+
+APK debug: `app/build/outputs/apk/debug/app-debug.apk`. Kịch bản lời dẫn, thao tác và kết quả cần quan sát nằm tại [docs/Demo_Script.md](docs/Demo_Script.md); hướng dẫn tự cấp token khi demo cuộc gọi ở [docs/Demo_Calls.md](docs/Demo_Calls.md).
+
+Kiểm thử Rules cục bộ cần Node.js/npm, JDK và lần đầu có mạng để cài dependency, tải emulator:
+
+```powershell
+npm.cmd ci --prefix tests/firebase-rules
+npm.cmd test --prefix tests/firebase-rules
+```
+
+Bộ test dùng project giả `demo-chatly`, không triển khai rules. Trước khi sử dụng trên Firebase thật, nhóm cần rà soát `firestore.rules`, `storage.rules` và `firestore.indexes.json`, kiểm tra tương thích dữ liệu, sau đó triển khai có kiểm soát lên dự án phù hợp. Storage Rules có truy vấn Firestore; file URL có token vẫn là liên kết có thể chia sẻ.
+
 ---
 
 ## 7. Lộ trình phát triển (8 Tuần - Incremental Model)
@@ -149,9 +167,9 @@ NT118_Group12_Chatly/
 | Giai đoạn | Thời gian | Trọng tâm công việc | Tài liệu chi tiết |
 | :--- | :--- | :--- | :---: |
 | **Khởi động** | Tuần 1 | Khởi tạo dự án, thiết lập Firebase, cấu trúc MVVM và quy chuẩn Git Flow. | [Xem Plan](docs/Project_Plan.md#tuần-1-khởi-động---kiến-trúc--thiết-lập-nền-tảng) |
-| **Increment 1** | Tuần 2 - 3 | 🟡 Auth/profile nền đã có; danh bạ và nhắn tin 1-1 vẫn chờ triển khai. | [Xem Plan](docs/Project_Plan.md#tuần-2--3-increment-1---xác-thực-người-dùng--giao-tiếp-cơ-bản) |
-| **Increment 2** | Tuần 4 - 5 | 🟡 Có helper multimedia; chưa có upload và message integration. | [Xem Plan](docs/Project_Plan.md#tuần-4--5-increment-2---đa-phương-tiện-multimedia) |
-| **Increment 3** | Tuần 6 | ⏳ Group chat chưa có; Zego mới dừng ở helper/config. | [Xem Plan](docs/Project_Plan.md#tuần-6-increment-3---tính-năng-nâng-cao-group-chat--call-system) |
+| **Increment 1** | Tuần 2 - 3 | 🟡 Auth/profile, danh bạ và chat 1-1 đã có source; cần nghiệm thu tích hợp. | [Xem Plan](docs/Project_Plan.md#tuần-2--3-increment-1---xác-thực-người-dùng--giao-tiếp-cơ-bản) |
+| **Increment 2** | Tuần 4 - 5 | 🟡 Các luồng multimedia đã nối vào chat; cần nghiệm thu trên thiết bị. | [Xem Plan](docs/Project_Plan.md#tuần-4--5-increment-2---đa-phương-tiện-multimedia) |
+| **Increment 3** | Tuần 6 | 🟡 Có chat nhóm cơ bản; quản lý nhóm và đường gọi thử Zego cần được hoàn thiện, kiểm thử thực tế. | [Xem Plan](docs/Project_Plan.md#tuần-6-increment-3---tính-năng-nâng-cao-group-chat--call-system) |
 | **Hoàn thiện** | Tuần 7 - 8 | 🟡 Unit tests/debug build đã pass; FCM, security và release QA còn lại. | [Xem Plan](docs/Project_Plan.md#tuần-7--8-hoàn-thiện-tích-hợp--qc-testing--deployment) |
 
 > Tham khảo tài liệu chi tiết: [`docs/Timeline.md`](docs/Timeline.md) và [`docs/Project_Plan.md`](docs/Project_Plan.md).

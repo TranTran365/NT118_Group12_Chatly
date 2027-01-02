@@ -140,7 +140,8 @@ public class ChatsFragment extends Fragment {
     /** Bấm một dòng trong danh sách -> mở đúng cuộc trò chuyện đó. */
     private void openChat(ChatItem item) {
         Intent intent = new Intent(requireContext(), ChatActivity.class);
-        intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);
+        if (item.isGroup) intent.putExtra(ChatActivity.EXTRA_GROUP_CHAT_ID, item.chatId);
+        else intent.putExtra(ChatActivity.EXTRA_TARGET_USER_ID, item.otherUserId);
         intent.putExtra(ChatActivity.EXTRA_TARGET_USER_NAME, item.name);
         startActivity(intent);
     }
